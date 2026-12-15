@@ -6,17 +6,32 @@ import json
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import DateTime
+from sqlalchemy.engine import Dialect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, SQLModel, select
 from sqlmodel.ext.asyncio.session import AsyncSession
-from whenever import Instant
+from whenever import Instant, PlainDateTime
 
 from saleor_app_stancer.config import settings
 
 
-def _now() -> datetime:
-    return Instant.now().to_stdlib()
+class InstantType(TypeDecorator[Instant]):
+    """An Instant stored as a UTC timestamp: the one place it meets a SQL datetime."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: Instant | None, dialect: Dialect) -> datetime | None:
+        return None if value is None else value.to_stdlib()
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> Instant | None:
+        if value is None:
+            return None
+        # SQLite keeps no offset: the naive value read back is the UTC one written.
+        return Instant(value) if value.tzinfo else PlainDateTime(value).assume_utc()
 
 
 class AppInstallation(SQLModel, table=True):
@@ -24,7 +39,7 @@ class AppInstallation(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     auth_token: str
-    installed_at: datetime = Field(default_factory=_now)
+    installed_at: Instant = Field(default_factory=Instant.now, sa_type=InstantType)
 
 
 class ProcessedAction(SQLModel, table=True):
@@ -33,7 +48,7 @@ class ProcessedAction(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     idempotency_key: str = Field(unique=True, index=True)
     response: str | None = Field(default=None)
-    created_at: datetime = Field(default_factory=_now)
+    created_at: Instant = Field(default_factory=Instant.now, sa_type=InstantType)
 
 
 _engine: AsyncEngine | None = None
