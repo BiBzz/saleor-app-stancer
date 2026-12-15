@@ -216,3 +216,39 @@ async def test_a_transaction_without_a_payment_intent_fails_without_calling_stan
     assert response["result"] == result
     assert response["message"] == handlers.NO_INTENT_MESSAGE
     assert stancer_api.calls == []
+
+
+@pytest.mark.parametrize(
+    ("route", "handler", "result"),
+    [
+        (
+            ("POST", "/v2/payment_intents/pi_1/capture"),
+            handlers.handle_transaction_charge_requested,
+            "CHARGE_FAILURE",
+        ),
+        (
+            ("POST", "/v2/payment_intents/pi_1/refund"),
+            handlers.handle_transaction_refund_requested,
+            "REFUND_FAILURE",
+        ),
+        (
+            ("DELETE", "/v2/payment_intents/pi_1"),
+            handlers.handle_transaction_cancelation_requested,
+            "CANCEL_FAILURE",
+        ),
+    ],
+)
+async def test_a_stancer_refusal_becomes_the_action_failure(
+    stancer_api: FakeStancer,
+    route: tuple[str, str],
+    handler: Callable[[dict[str, Any]], Awaitable[handlers.Response]],
+    result: str,
+) -> None:
+    stancer_api.intent_status = "authorized"
+    stancer_api.errors[route] = Response(status.HTTP_409_CONFLICT, json={"error": {"message": "not allowed"}})
+
+    response = await handler(session_payload(action={"actionType": "CHARGE", "currency": "EUR"}))
+
+    assert response["result"] == result
+    assert response["pspReference"] == "pi_1"
+    assert "not allowed" in response["message"]
