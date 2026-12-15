@@ -10,8 +10,9 @@ Changed:
   `message` of a failure now carries aiostancer's wording.
 - `STANCER_API_URL` is the host without `/v2` (default
   `https://api.stancer.com`). A deployment that sets it must drop the suffix.
-- Stancer calls are retried on throttling and transient failures, within
-  `STANCER_TIMEOUT_SECONDS` overall.
+- Stancer calls are retried on throttling and transient failures, and one
+  deadline of `STANCER_TIMEOUT_SECONDS` covers every Stancer call of a
+  delivery, retries included.
 - A payment created without auto capture (`STANCER_CAPTURE=false`, or a
   channel on Saleor's authorization flow) is reported as an authorization,
   so Saleor offers the capture, instead of as a charge.

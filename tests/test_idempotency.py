@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from aiostancer import StancerTransportError
+from aiostancer import StancerTimeoutError, StancerTransportError
 from fastapi import status
 from httpx2 import ConnectError, ReadError, ReadTimeout, Response
 
@@ -119,3 +119,16 @@ async def test_a_refund_stancer_may_have_made_stays_pending_and_is_not_sent_agai
     assert handlers.UNKNOWN_REFUND_MESSAGE in first["message"]
     assert second == first
     assert stancer_api.calls == [("POST", "/v2/payment_intents/pi_1/refund")]
+
+
+async def test_a_timed_out_charge_releases_its_key_for_the_next_delivery(stancer_api: FakeStancer) -> None:
+    stancer_api.errors[("GET", "/v2/payment_intents/pi_1")] = ReadTimeout("no answer")
+    payload = session_payload(idempotencyKey="charge-slow")
+
+    with pytest.raises(StancerTimeoutError):
+        await handlers.handle_transaction_charge_requested(payload)
+
+    response = await handlers.handle_transaction_charge_requested(payload)
+
+    assert response["result"] == "CHARGE_SUCCESS"
+    assert stancer_api.calls == [("GET", "/v2/payment_intents/pi_1"), ("GET", "/v2/payment_intents/pi_1")]

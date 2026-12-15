@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from base64 import b64encode
 
 import pytest
@@ -20,18 +21,26 @@ def test_amounts_are_sent_in_minor_units() -> None:
     assert stancer.to_minor_units(19.99) == 1999
 
 
-def test_the_client_takes_its_connection_from_the_app_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_client_takes_its_connection_from_the_app_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(settings, "stancer_secret_key", "stest_from_app")
     monkeypatch.setattr(settings, "stancer_api_url", "https://api.stancer.test")
     monkeypatch.setattr(settings, "stancer_timeout_seconds", 7.0)
 
-    client = stancer.connect()
+    async with stancer.connect() as client:
+        assert client.settings.secret_key is not None
+        assert client.settings.secret_key.get_secret_value() == "stest_from_app"
+        assert client.settings.api_url == "https://api.stancer.test"
+        assert client.settings.timeout == 7.0
 
-    assert client.settings.secret_key is not None
-    assert client.settings.secret_key.get_secret_value() == "stest_from_app"
-    assert client.settings.api_url == "https://api.stancer.test"
-    assert client.settings.timeout == 7.0
-    assert client.settings.retry_timeout == 7.0
+
+async def test_the_whole_exchange_ends_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "stancer_timeout_seconds", 0.01)
+
+    with pytest.raises(TimeoutError):
+        async with stancer.connect():
+            await asyncio.sleep(1)
 
 
 async def test_initialize_posts_the_expected_body(stancer_api: FakeStancer) -> None:

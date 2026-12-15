@@ -32,9 +32,13 @@ aiostancer reads only the process environment while the app also reads `.env`,
 and one settings object per deployment is the rule. `STANCER_API_URL` is the
 host without `/v2`, since aiostancer's paths carry the version.
 
-`STANCER_TIMEOUT_SECONDS` bounds both one HTTP request and aiostancer's retry
-loop, so a throttled or flapping Stancer cannot hold a Saleor delivery longer
-than one request used to. aiostancer retries a `GET` or a `DELETE` on
+`STANCER_TIMEOUT_SECONDS` is one deadline, `asyncio.timeout` in
+`stancer.connect()`, over everything a delivery asks Stancer, retries
+included. aiostancer's own `retry_timeout` does not bound that on its own:
+stamina only declines to start an attempt past it, and never cancels one in
+flight, so an attempt started just before the budget ran out could add a full
+request timeout. Keep the value under Saleor's synchronous webhook timeout.
+aiostancer retries a `GET` or a `DELETE` on
 throttling, gateway errors and transport errors, and retries a `POST` only when Stancer cannot have
 processed it (429, 503, connection refused).
 

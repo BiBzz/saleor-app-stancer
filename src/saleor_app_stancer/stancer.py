@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from aiostancer import Stancer, StancerSettings
 from aiostancer.types import PaymentIntentStatus, RefundStatus
 
@@ -26,11 +30,15 @@ def to_minor_units(amount: float) -> int:
     return round(float(amount) * 100)
 
 
-def connect() -> Stancer:
-    return Stancer(
+@asynccontextmanager
+async def connect() -> AsyncIterator[Stancer]:
+    """A client whose whole exchange, retries included, ends within STANCER_TIMEOUT_SECONDS."""
+    client = Stancer(
         secret_key=settings.stancer_secret_key,
         api_url=settings.stancer_api_url,
         settings=StancerSettings(
             timeout=settings.stancer_timeout_seconds, retry_timeout=settings.stancer_timeout_seconds
         ),
     )
+    async with asyncio.timeout(settings.stancer_timeout_seconds), client:
+        yield client
