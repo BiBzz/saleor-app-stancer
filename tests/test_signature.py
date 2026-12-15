@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
-import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt import InvalidTokenError
 from jwt.api_jws import PyJWS
 
 from saleor_app_stancer.signature import verify_saleor_signature
@@ -30,7 +30,7 @@ def test_tampered_body_is_rejected(keypair: Keypair, monkeypatch: pytest.MonkeyP
     signature = sign_detached(BODY, private_key)
     tampered = json.dumps({"transaction": {"pspReference": "paym_999"}}).encode()
 
-    with pytest.raises(pyjwt.InvalidTokenError):
+    with pytest.raises(InvalidTokenError):
         verify_saleor_signature(tampered, signature)
 
 
@@ -39,7 +39,7 @@ def test_signature_from_another_key_is_rejected(keypair: Keypair, monkeypatch: p
     publish_jwks(monkeypatch, public_key)
     impostor = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
-    with pytest.raises(pyjwt.InvalidTokenError):
+    with pytest.raises(InvalidTokenError):
         verify_saleor_signature(BODY, sign_detached(BODY, impostor))
 
 
@@ -48,7 +48,7 @@ def test_embedded_payload_signature_is_rejected(keypair: Keypair, monkeypatch: p
     publish_jwks(monkeypatch, public_key)
     embedded = PyJWS().encode(BODY, private_key, algorithm="RS256", headers={"kid": "test-key-1"})
 
-    with pytest.raises(pyjwt.InvalidTokenError):
+    with pytest.raises(InvalidTokenError):
         verify_saleor_signature(BODY, embedded)
 
 

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Any
 
-import httpx
+from httpx2 import AsyncClient
 
 from saleor_app_stancer.config import settings
 
@@ -35,8 +36,8 @@ def _base_url() -> str:
     return settings.stancer_api_url.rstrip("/")
 
 
-def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=settings.stancer_timeout_seconds)
+def _client() -> AsyncClient:
+    return AsyncClient(timeout=settings.stancer_timeout_seconds)
 
 
 async def _request(method: str, path: str, *, json_body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -47,7 +48,7 @@ async def _request(method: str, path: str, *, json_body: dict[str, Any] | None =
             json=json_body,
             auth=_auth(),
         )
-    if response.status_code >= 400:
+    if response.status_code >= HTTPStatus.BAD_REQUEST:
         raise StancerError(f"Stancer {method} {path} failed with {response.status_code}: {response.text}")
     payload: dict[str, Any] = response.json()
     return payload

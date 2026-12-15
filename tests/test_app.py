@@ -3,34 +3,34 @@ from __future__ import annotations
 import json
 from http import HTTPStatus
 
-import httpx
 import pytest
+from httpx2 import AsyncClient
 
 from saleor_app_stancer import storage
 from tests.conftest import Keypair, publish_jwks, sign_detached
 
 
-async def test_manifest_is_served(client: httpx.AsyncClient) -> None:
+async def test_manifest_is_served(client: AsyncClient) -> None:
     response = await client.get("/api/manifest")
 
     assert response.status_code == HTTPStatus.OK
     assert response.json()["permissions"] == ["HANDLE_PAYMENTS"]
 
 
-async def test_install_handshake_stores_the_token(client: httpx.AsyncClient) -> None:
+async def test_install_handshake_stores_the_token(client: AsyncClient) -> None:
     response = await client.post("/api/register", json={"auth_token": "saleor-token"})
 
     assert response.status_code == HTTPStatus.OK
     assert await storage.read_auth_token() == "saleor-token"
 
 
-async def test_install_handshake_rejects_a_body_without_a_token(client: httpx.AsyncClient) -> None:
+async def test_install_handshake_rejects_a_body_without_a_token(client: AsyncClient) -> None:
     response = await client.post("/api/register", json={})
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
 
 
-async def test_an_unsigned_webhook_is_refused(client: httpx.AsyncClient) -> None:
+async def test_an_unsigned_webhook_is_refused(client: AsyncClient) -> None:
     response = await client.post(
         "/api/webhooks",
         content=b"{}",
@@ -41,7 +41,7 @@ async def test_an_unsigned_webhook_is_refused(client: httpx.AsyncClient) -> None
 
 
 async def test_an_unknown_event_is_acknowledged_without_action(
-    client: httpx.AsyncClient, keypair: Keypair, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, keypair: Keypair, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     private_key, public_key = keypair
     publish_jwks(monkeypatch, public_key)

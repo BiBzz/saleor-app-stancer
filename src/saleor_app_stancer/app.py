@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from http import HTTPStatus
 from typing import Any
 
-import jwt
 from fastapi import FastAPI, HTTPException, Request
+from jwt import InvalidTokenError
 
 from saleor_app_stancer import storage
 from saleor_app_stancer.config import settings
@@ -43,7 +44,7 @@ async def register(request: Request) -> dict[str, Any]:
     body = await request.json()
     token = body.get("auth_token")
     if not token:
-        raise HTTPException(status_code=400, detail="Missing auth_token")
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Missing auth_token")
     await storage.store_auth_token(token)
     return {}
 
@@ -56,9 +57,9 @@ async def webhooks(request: Request) -> dict[str, Any]:
 
     try:
         payload = verify_saleor_signature(raw_body, signature)
-    except (jwt.InvalidTokenError, TypeError) as exc:
+    except (InvalidTokenError, TypeError) as exc:
         logger.error("Webhook signature verification failed for event=%s: %r", event, exc)
-        raise HTTPException(status_code=401, detail="Invalid webhook signature") from exc
+        raise HTTPException(status_code=HTTPStatus.UNAUTHORIZED, detail="Invalid webhook signature") from exc
 
     handler = SYNC_HANDLERS.get(event)
     if handler is None:

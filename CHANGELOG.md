@@ -9,13 +9,16 @@ Changed:
   longer blocks the event loop while it reads or writes the replay log.
 - Timestamps come from `whenever` rather than `datetime`, which makes the
   absence of a naive local time structural rather than a convention.
-- `httpx` is pinned at `>=0.28.1`, its current release.
+- Third party libraries are imported by name rather than by module, and HTTP
+  status codes are `http.HTTPStatus` members rather than bare integers.
+- The HTTP client is `httpx2`, pinned at `2.16.0`. httpx has had no stable
+  release since December 2024 and httpx2 is its successor, maintained by
+  Pydantic with the same API.
 
 Removed:
 
 - The `respx` development dependency. The Stancer API is now faked with
-  `httpx.MockTransport`, which ships with `httpx` itself and therefore cannot
-  hold back an `httpx` upgrade.
+  `MockTransport`, which ships with the HTTP client itself.
 
 ## 0.2.0
 

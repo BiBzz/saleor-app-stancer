@@ -4,9 +4,9 @@ import json
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
-import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from httpx2 import ASGITransport, AsyncClient
 from jwt import PyJWKClient
 from jwt.algorithms import RSAAlgorithm
 from jwt.api_jws import PyJWS
@@ -30,11 +30,9 @@ async def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIter
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[httpx.AsyncClient]:
+async def client() -> AsyncIterator[AsyncClient]:
     """The app itself, called in process. The database fixture stands in for its lifespan."""
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://app.test"
-    ) as http_client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://app.test") as http_client:
         yield http_client
 
 
