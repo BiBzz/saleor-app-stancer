@@ -3,19 +3,24 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from aiostancer import Stancer
 from cryptography.hazmat.primitives.asymmetric import rsa
-from httpx2 import ASGITransport, AsyncClient
+from fastapi import status
+from httpx2 import ASGITransport, AsyncClient, MockTransport, Request, Response
 from jwt import PyJWKClient
 from jwt.algorithms import RSAAlgorithm
 from jwt.api_jws import PyJWS
 
-from saleor_app_stancer import signature, storage
+from saleor_app_stancer import signature, stancer, storage
 from saleor_app_stancer.app import app
 from saleor_app_stancer.config import settings
 
 KID = "test-key-1"
+STANCER_API = "https://api.stancer.test"
+CREATED = 1797328800
 
 Keypair = tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]
 
@@ -64,3 +69,86 @@ def publish_jwks(monkeypatch: pytest.MonkeyPatch, public_key: rsa.RSAPublicKey) 
     jwk["kid"] = KID
     jwk["use"] = "sig"
     monkeypatch.setattr(PyJWKClient, "fetch_data", lambda self: {"keys": [jwk]})
+
+
+def payment_intent(status: str, **fields: Any) -> dict[str, Any]:
+    """A payment intent as the live API sends it: Unix seconds, `origin` as text."""
+    return {
+        "id": "pi_1",
+        "amount": 4250,
+        "currency": "eur",
+        "status": status,
+        "methods_allowed": ["card"],
+        "url": "https://payment.stancer.com/pi_1",
+        "threeds": "required",
+        "return_url": "https://shop.example.com/return",
+        "created_at": CREATED,
+        "origin": "api",
+        **fields,
+    }
+
+
+def refund(status: str) -> dict[str, Any]:
+    return {
+        "id": "refd_1",
+        "amount": 4250,
+        "currency": "eur",
+        "payment": "paym_1",
+        "payment_intent": "pi_1",
+        "created": CREATED,
+        "date_refund": CREATED,
+        "status": status,
+    }
+
+
+class FakeStancer:
+    """The Stancer API behind httpx2's MockTransport, answering for intent `pi_1`."""
+
+    def __init__(self) -> None:
+        self.intent_status = "captured"
+        self.refund_status = "refunded"
+        self.errors: dict[tuple[str, str], Response | Exception] = {}
+        self.requests: list[Request] = []
+
+    def _handle(self, request: Request) -> Response:
+        self.requests.append(request)
+        route = (request.method, request.url.path)
+        error = self.errors.pop(route, None)
+        if isinstance(error, Exception):
+            raise error
+        if error is not None:
+            return error
+        if route == ("POST", "/v2/payment_intents/"):
+            body = json.loads(request.content)
+            return Response(status.HTTP_200_OK, json=payment_intent("require_payment_method", **body))
+        if route == ("GET", "/v2/payment_intents/pi_1"):
+            return Response(status.HTTP_200_OK, json=payment_intent(self.intent_status))
+        if route == ("POST", "/v2/payment_intents/pi_1/capture"):
+            return Response(status.HTTP_200_OK, json=payment_intent("captured"))
+        if route == ("POST", "/v2/payment_intents/pi_1/refund"):
+            return Response(status.HTTP_200_OK, json=refund(self.refund_status))
+        if route == ("DELETE", "/v2/payment_intents/pi_1"):
+            return Response(status.HTTP_200_OK, json=payment_intent("canceled"))
+        raise AssertionError(f"Unexpected call: {request.method} {request.url}")
+
+    def connect(self) -> Stancer:
+        transport = MockTransport(self._handle)
+        return Stancer(
+            secret_key="stest_fake",
+            http_client=AsyncClient(base_url=STANCER_API, transport=transport),
+        )
+
+    @property
+    def calls(self) -> list[tuple[str, str]]:
+        return [(request.method, request.url.path) for request in self.requests]
+
+    @property
+    def last_body(self) -> Any:
+        return json.loads(self.requests[-1].content)
+
+
+@pytest.fixture
+def stancer_api(monkeypatch: pytest.MonkeyPatch) -> FakeStancer:
+    fake = FakeStancer()
+    monkeypatch.setattr(stancer, "connect", fake.connect)
+    return fake

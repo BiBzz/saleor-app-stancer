@@ -19,6 +19,35 @@ status with a `GET`. Two consequences:
   is called again. A storefront that wants to settle those should call it from
   a scheduled job, not only on the return trip.
 
+## Talking to Stancer
+
+Every Stancer call goes through [aiostancer](https://aiostancer.businessagile.eu),
+our own typed client. `stancer.connect()` builds one per webhook delivery, used
+as `async with`, so no connection outlives the request.
+
+The app passes the secret key and the API URL explicitly from its own
+`Settings` rather than letting aiostancer read `STANCER_SECRET_KEY` and
+`STANCER_API_URL` itself. The two would agree on the variable names, but
+aiostancer reads only the process environment while the app also reads `.env`,
+and one settings object per deployment is the rule. `STANCER_API_URL` is the
+host without `/v2`, since aiostancer's paths carry the version.
+
+`STANCER_TIMEOUT_SECONDS` bounds both one HTTP request and aiostancer's retry
+loop, so a throttled or flapping Stancer cannot hold a Saleor delivery longer
+than one request used to. aiostancer retries a `GET` or a `DELETE` on
+throttling, gateway errors and transport errors, and retries a `POST` only when Stancer cannot have
+processed it (429, 503, connection refused).
+
+An HTTP error from Stancer (`StancerAPIError` and its subclasses) becomes the
+event's failure result, with aiostancer's message. A transport error or a
+timeout is not caught: the delivery fails, `_run_once` releases the idempotency
+key, and Saleor's own retry runs the action again.
+
+The live API differs from Stancer's OpenAPI document: dates are Unix seconds,
+read as `whenever.Instant`, and `origin` is free text such as `"api"`. The test
+fake in `tests/conftest.py` answers in those shapes, over httpx2's
+`MockTransport`.
+
 ## Payments only
 
 The app declares `HANDLE_PAYMENTS` and six synchronous transaction webhooks,

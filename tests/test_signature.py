@@ -12,7 +12,7 @@ from jwt.api_jws import PyJWS
 from saleor_app_stancer.signature import verify_saleor_signature
 from tests.conftest import Keypair, publish_jwks, sign_detached
 
-BODY = json.dumps({"transaction": {"pspReference": "paym_1"}}).encode()
+BODY = json.dumps({"transaction": {"pspReference": "pi_1"}}).encode()
 
 
 def test_valid_signature_is_accepted(keypair: Keypair, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -20,7 +20,7 @@ def test_valid_signature_is_accepted(keypair: Keypair, monkeypatch: pytest.Monke
     publish_jwks(monkeypatch, public_key)
 
     assert verify_saleor_signature(BODY, sign_detached(BODY, private_key)) == {
-        "transaction": {"pspReference": "paym_1"}
+        "transaction": {"pspReference": "pi_1"}
     }
 
 

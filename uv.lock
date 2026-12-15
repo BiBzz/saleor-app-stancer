@@ -16,6 +16,22 @@ wheels = [
 ]
 
 [[package]]
+name = "aiostancer"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx2" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "stamina" },
+    { name = "whenever" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/89/68/d0e2721f35a6e860bfd678308898bb6b39fac701a2c2e87d86cf7651abd2/aiostancer-0.1.0.tar.gz", hash = "sha256:eb526d6ee21b0688bde8ec56f700c1d87f3f8cd6c12de9f500ab75b5c2c1efa9", size = 128855, upload-time = "2026-12-15T15:39:32.798Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/25/0c/9bc7f5f6283abe69581e942387ccef73c49b81661c06273438e808768f83/aiostancer-0.1.0-py3-none-any.whl", hash = "sha256:1aaca7731b0d6d281165905ba0dacc3fdf623d826e2058835d0b47561516e1d7", size = 33176, upload-time = "2026-12-15T15:39:31.567Z" },
+]
+
+[[package]]
 name = "annotated-doc"
 version = "0.0.6"
 source = { registry = "https://pypi.org/simple" }
@@ -1231,8 +1247,8 @@ name = "saleor-app-stancer"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
+    { name = "aiostancer" },
     { name = "fastapi" },
-    { name = "httpx2" },
     { name = "pydantic-settings" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "sqlmodel", extra = ["asyncio"] },
@@ -1250,6 +1266,7 @@ server = [
 [package.dev-dependencies]
 dev = [
     { name = "graphql-core" },
+    { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1262,9 +1279,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", specifier = "==0.22.1" },
+    { name = "aiostancer", specifier = "==0.1.0" },
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = "==0.32.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
-    { name = "httpx2", specifier = "==2.16.0" },
     { name = "pydantic-settings", specifier = ">=2.0.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9.0" },
     { name = "sqlmodel", extras = ["asyncio"], specifier = ">=0.0.50" },
@@ -1276,6 +1293,7 @@ provides-extras = ["postgres", "server"]
 [package.metadata.requires-dev]
 dev = [
     { name = "graphql-core", specifier = ">=3.2.0" },
+    { name = "httpx2", specifier = "==2.16.0" },
     { name = "mypy", specifier = ">=1.13.0" },
     { name = "pytest", specifier = ">=8.0.0" },
     { name = "pytest-asyncio", specifier = ">=0.24.0" },
@@ -1391,6 +1409,18 @@ asyncio = [
 ]
 
 [[package]]
+name = "stamina"
+version = "26.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tenacity" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4e/46/e5491b7985761f6870bf11af1c461f57102f564686f2fe7b8637ebcbb0f9/stamina-26.2.0.tar.gz", hash = "sha256:c81efa445d6cd6f898584faa7556df09f6e4d25c16e219914b6422eeb3372985", size = 670204, upload-time = "2026-11-15T12:58:06.696Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/14/ff4255606425fb66f0f4e0f5ac30e98c87a1895df615fe97ce662c551e52/stamina-26.2.0-py3-none-any.whl", hash = "sha256:4c9688f204d90544cd0c5bdd2a66fd82c6e7cb8248d70687ac69da3e7f5434f6", size = 23326, upload-time = "2026-11-15T12:58:04.938Z" },
+]
+
+[[package]]
 name = "starlette"
 version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1401,6 +1431,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl", hash = "sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4", size = 80571, upload-time = "2026-10-24T15:04:10.371Z" },
+]
+
+[[package]]
+name = "tenacity"
+version = "9.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/9e/497c1c8ebe5a5b5d1d4a7511aea22c0bb1a97e3170d98abdef0e1b34265a/tenacity-9.2.1.tar.gz", hash = "sha256:a606b5c808d0cded4a359d5b9932d867ff2a6a6b64d37350260fd01bbdf83839", size = 58261, upload-time = "2026-10-07T12:13:01.633Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d6/26/1ff2b0721ac66a3ec5b1402b333110b352ab0a8724052ac279a7b82d40c4/tenacity-9.2.1-py3-none-any.whl", hash = "sha256:9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e", size = 32310, upload-time = "2026-10-07T12:13:00.102Z" },
 ]
 
 [[package]]

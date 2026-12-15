@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from aiostancer import StancerAPIError
+from aiostancer.types import Currency, PaymentIntentStatus, RefundStatus
 from whenever import Instant
 
 from saleor_app_stancer import stancer, storage
@@ -65,7 +67,7 @@ async def _run_once(
     return response
 
 
-def _intent_result(status: str) -> str:
+def _intent_result(status: PaymentIntentStatus) -> str:
     if status in stancer.SUCCESSFUL_INTENT_STATUSES:
         return "CHARGE_SUCCESS"
     if status in stancer.PENDING_INTENT_STATUSES:
@@ -73,7 +75,7 @@ def _intent_result(status: str) -> str:
     return "CHARGE_FAILURE"
 
 
-def _refund_result(status: str) -> str:
+def _refund_result(status: RefundStatus) -> str:
     return "REFUND_FAILURE" if status in stancer.FAILED_REFUND_STATUSES else "REFUND_SUCCESS"
 
 
@@ -90,16 +92,22 @@ async def handle_transaction_initialize_session(payload: dict[str, Any]) -> Resp
 
     async def action() -> Response:
         try:
-            intent = await stancer.create_payment_intent(
-                amount=amount or 0, currency=currency, return_url=return_url
-            )
-        except stancer.StancerError as exc:
+            async with stancer.connect() as api:
+                intent = await api.payment_intents.create(
+                    amount=stancer.to_minor_units(amount or 0),
+                    currency=Currency(currency.lower()),
+                    auto_capture=settings.stancer_capture,
+                    threeds=settings.stancer_threeds,
+                    methods_allowed=settings.stancer_payment_methods,
+                    return_url=return_url or None,
+                )
+        except StancerAPIError as exc:
             return _response("CHARGE_FAILURE", psp_reference=None, amount=amount, message=str(exc))
         return _response(
             "CHARGE_ACTION_REQUIRED",
-            psp_reference=intent["id"],
+            psp_reference=intent.id,
             amount=amount,
-            data={"redirectUrl": intent["url"]},
+            data={"redirectUrl": intent.url},
         )
 
     return await _run_once(
@@ -113,18 +121,19 @@ async def handle_transaction_process_session(payload: dict[str, Any]) -> Respons
     amount = _action_amount(payload)
 
     try:
-        intent = await stancer.get_payment_intent(payment_intent_id)
-    except stancer.StancerError as exc:
+        async with stancer.connect() as api:
+            intent = await api.payment_intents(payment_intent_id)
+    except StancerAPIError as exc:
         return _response("CHARGE_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc))
 
-    result = _intent_result(intent["status"])
+    result = _intent_result(intent.status)
     if result == "CHARGE_SUCCESS":
         return _response(result, psp_reference=payment_intent_id, amount=amount)
     return _response(
         result,
         psp_reference=payment_intent_id,
         amount=amount,
-        message=f"Stancer payment intent status: {intent['status']}",
+        message=f"Stancer payment intent status: {intent.status}",
     )
 
 
@@ -134,20 +143,21 @@ async def handle_transaction_charge_requested(payload: dict[str, Any]) -> Respon
 
     async def action() -> Response:
         try:
-            intent = await stancer.get_payment_intent(payment_intent_id)
-            if intent["status"] == "authorized":
-                intent = await stancer.capture_payment_intent(payment_intent_id)
-        except stancer.StancerError as exc:
+            async with stancer.connect() as api:
+                intent = await api.payment_intents(payment_intent_id)
+                if intent.status == PaymentIntentStatus.AUTHORIZED:
+                    intent = await intent.capture()
+        except StancerAPIError as exc:
             return _response(
                 "CHARGE_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc)
             )
-        if intent["status"] == "captured":
+        if intent.status == PaymentIntentStatus.CAPTURED:
             return _response("CHARGE_SUCCESS", psp_reference=payment_intent_id, amount=amount)
         return _response(
             "CHARGE_FAILURE",
             psp_reference=payment_intent_id,
             amount=amount,
-            message=f"Stancer payment intent status: {intent['status']}",
+            message=f"Stancer payment intent status: {intent.status}",
         )
 
     return await _run_once(
@@ -161,12 +171,15 @@ async def handle_transaction_refund_requested(payload: dict[str, Any]) -> Respon
 
     async def action() -> Response:
         try:
-            refund = await stancer.refund_payment_intent(payment_intent_id, amount)
-        except stancer.StancerError as exc:
+            async with stancer.connect() as api:
+                refund = await api.payment_intents(payment_intent_id).refund(
+                    amount=None if amount is None else stancer.to_minor_units(amount)
+                )
+        except StancerAPIError as exc:
             return _response(
                 "REFUND_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc)
             )
-        return _response(_refund_result(refund["status"]), psp_reference=payment_intent_id, amount=amount)
+        return _response(_refund_result(refund.status), psp_reference=payment_intent_id, amount=amount)
 
     return await _run_once(
         payload.get("idempotencyKey"), action, conflict_result="REFUND_FAILURE", amount=amount
@@ -179,8 +192,9 @@ async def handle_transaction_cancelation_requested(payload: dict[str, Any]) -> R
 
     async def action() -> Response:
         try:
-            await stancer.cancel_payment_intent(payment_intent_id)
-        except stancer.StancerError as exc:
+            async with stancer.connect() as api:
+                await api.payment_intents(payment_intent_id).delete()
+        except StancerAPIError as exc:
             return _response(
                 "CANCEL_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc)
             )

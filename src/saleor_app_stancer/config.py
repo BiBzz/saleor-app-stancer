@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from aiostancer.types import PaymentMethod, ThreeDSMode
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,11 +17,11 @@ class Settings(BaseSettings):
     app_support_url: str = ""
     app_data_privacy_url: str = ""
 
-    stancer_api_url: str = "https://api.stancer.com/v2"
+    stancer_api_url: str = "https://api.stancer.com"
     stancer_secret_key: str = ""
     stancer_capture: bool = True
-    stancer_threeds: str = "required"
-    stancer_payment_methods: list[str] = ["card"]
+    stancer_threeds: ThreeDSMode = ThreeDSMode.REQUIRED
+    stancer_payment_methods: list[PaymentMethod] = [PaymentMethod.CARD]
     stancer_timeout_seconds: float = 30.0
 
     # Fallback return URLs per Saleor channel slug, used when the storefront

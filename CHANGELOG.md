@@ -4,6 +4,15 @@
 
 Changed:
 
+- The Stancer client is [aiostancer](https://aiostancer.businessagile.eu)
+  `0.1.0` instead of a hand written one. The app still passes the key, URL and
+  timeout from its own settings, and Saleor sees the same results; the
+  `message` of a failure now carries aiostancer's wording.
+- `STANCER_API_URL` is the host without `/v2` (default
+  `https://api.stancer.com`). A deployment that sets it must drop the suffix.
+- Stancer calls are retried on throttling and transient failures, within
+  `STANCER_TIMEOUT_SECONDS` overall.
+- `httpx2` is a development dependency only: the app no longer imports it.
 - The database layer is now asynchronous: SQLModel's `AsyncSession` over
   `aiosqlite` by default and `asyncpg` for Postgres, so a webhook handler no
   longer blocks the event loop while it reads or writes the replay log.
@@ -21,6 +30,8 @@ Changed:
 
 Removed:
 
+- The hand written Stancer client in `stancer.py`, which keeps only the
+  status mapping, the amount conversion and `connect()`.
 - The `respx` development dependency. The Stancer API is now faked with
   `MockTransport`, which ships with the HTTP client itself.
 

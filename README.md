@@ -84,14 +84,18 @@ Every setting comes from the environment, or from a `.env` file. See
 | `APP_NAME` | `Stancer` | name shown in the Dashboard |
 | `APP_AUTHOR`, `APP_HOMEPAGE_URL`, `APP_SUPPORT_URL`, `APP_DATA_PRIVACY_URL` | empty | optional manifest fields, omitted when empty |
 | `STANCER_SECRET_KEY` | empty | Stancer API key, used as the HTTP Basic username with an empty password |
-| `STANCER_API_URL` | `https://api.stancer.com/v2` | Stancer API base URL |
+| `STANCER_API_URL` | `https://api.stancer.com` | Stancer API base URL, without the `/v2` version prefix |
 | `STANCER_CAPTURE` | `true` | capture the payment as soon as it is authorized |
 | `STANCER_THREEDS` | `required` | 3-D Secure policy sent with the payment intent |
 | `STANCER_PAYMENT_METHODS` | `["card"]` | methods offered on the hosted page |
-| `STANCER_TIMEOUT_SECONDS` | `30` | HTTP timeout on Stancer calls |
+| `STANCER_TIMEOUT_SECONDS` | `30` | HTTP timeout on Stancer calls, and the time budget for retrying one |
 | `RETURN_URLS` | `{}` | JSON mapping of Saleor channel slug to return URL, used when the storefront sends no `returnUrl` |
 | `DEFAULT_RETURN_URL` | empty | return URL for channels absent from `RETURN_URLS` |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./saleor_app_stancer.db` | holds the install token and the replay log |
+
+The app talks to Stancer through [aiostancer](https://aiostancer.businessagile.eu),
+and hands it the key, URL and timeout from the variables above: aiostancer's
+own `STANCER_*` variables are not read for those, and a `.env` file works.
 
 A storefront that passes `returnUrl` in the `data` of `transactionInitialize`
 overrides `RETURN_URLS`. Install the `postgres` extra to point `DATABASE_URL`
@@ -148,8 +152,10 @@ earlier version of this code ran against a live Saleor 3.20 instance, where the
 install handshake, the signature verification and a real
 `PAYMENT_GATEWAY_INITIALIZE_SESSION` delivery were confirmed end to end.
 
-Not yet exercised against a live account: the full Stancer payment flow, from
-intent to hosted page to return. The amount unit is treated as minor units
+Against the Stancer test API, through the app's own handlers: an intent was
+created, read back as `CHARGE_ACTION_REQUIRED`, canceled, and read back as
+`CHARGE_FAILURE`. Not yet exercised: paying on the hosted page and the return
+trip. The amount unit is treated as minor units
 (centimes), matching the `amount: 50` example in Stancer's OpenAPI v2 spec,
 and that is the first thing to confirm on a real test payment.
 
