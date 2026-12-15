@@ -35,6 +35,28 @@ once.
   trap. Design rationale belongs in `docs/architecture.md` and in commit
   messages.
 
+## HTTP surface
+
+No route path ends with a slash, the root aside: a collection is `@router.get("")`
+inside a prefixed router. The application is built with `redirect_slashes=False`,
+so a client calls exactly the declared path and the wrong form answers 404 rather
+than being redirected. A test walks `app.routes` and fails on any path that ends
+with a slash.
+
+## Command lines
+
+Typer, never argparse, and never a hand rolled `sys.argv` reader, even in a short
+script: `Annotated[..., Option()]` for the arguments, `echo` for the output,
+`Exit(code=1)` for a failure.
+
+## Configuration
+
+A configuration value lives in the `pydantic-settings` object, never in a module
+constant: service URLs, retry policies, delays, thresholds, model names. What
+stays a module constant is what describes the code rather than the deployment,
+such as enum members and regular expressions. Enum members are written in capitals
+and the database stores the value, never the name.
+
 ## Dependencies
 
 A new dependency is pinned with `==` on a version published at least two

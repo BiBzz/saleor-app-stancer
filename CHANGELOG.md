@@ -11,6 +11,10 @@ Changed:
   absence of a naive local time structural rather than a convention.
 - Third party libraries are imported by name rather than by module, and HTTP
   status codes are `http.HTTPStatus` members rather than bare integers.
+- No route path ends with a slash and `redirect_slashes` is off, so a client
+  calls exactly the path the manifest declares. A test walks the routes.
+- `scripts/validate_subscriptions.py` is a typer command rather than a hand
+  rolled `sys.argv` reader.
 - The HTTP client is `httpx2`, pinned at `2.16.0`. httpx has had no stable
   release since December 2024 and httpx2 is its successor, maintained by
   Pydantic with the same API.

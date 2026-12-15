@@ -26,7 +26,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title=f"Saleor app: {settings.app_name}", lifespan=lifespan)
+app = FastAPI(
+    title=f"Saleor app: {settings.app_name}",
+    lifespan=lifespan,
+    redirect_slashes=False,
+)
 
 
 @app.get("/health")
