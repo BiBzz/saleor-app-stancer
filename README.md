@@ -82,7 +82,8 @@ Every setting comes from the environment, or from a `.env` file. See
 | `APP_URL` | `http://localhost:8001` | public base URL of this app, used to build the manifest's target URLs |
 | `APP_ID` | `stancer` | manifest id, must stay stable across deployments of the same app |
 | `APP_NAME` | `Stancer` | name shown in the Dashboard |
-| `APP_AUTHOR`, `APP_HOMEPAGE_URL`, `APP_SUPPORT_URL`, `APP_DATA_PRIVACY_URL` | empty | optional manifest fields, omitted when empty |
+| `APP_AUTHOR`, `APP_HOMEPAGE_URL`, `APP_SUPPORT_URL` | `Business Agile`, this repository, its issues | manifest identity shown in the Dashboard |
+| `APP_DATA_PRIVACY_URL` | empty | the merchant's privacy policy, omitted from the manifest when empty |
 | `STANCER_SECRET_KEY` | empty | Stancer API key, used as the HTTP Basic username with an empty password |
 | `STANCER_API_URL` | `https://api.stancer.com` | Stancer API base URL, without the `/v2` version prefix |
 | `STANCER_CAPTURE` | `true` | capture the payment as soon as it is authorized; when false, or when the channel uses Saleor's authorization flow, the payment is reported as an authorization and captured on Saleor's charge request |

@@ -12,9 +12,10 @@ class Settings(BaseSettings):
 
     app_id: str = "stancer"
     app_name: str = "Stancer"
-    app_author: str = ""
-    app_homepage_url: str = ""
-    app_support_url: str = ""
+    app_author: str = "Business Agile"
+    app_homepage_url: str = "https://gitlab.com/businessagile/saleor-app-stancer"
+    app_support_url: str = "https://gitlab.com/businessagile/saleor-app-stancer/-/issues"
+    # The merchant's privacy policy, not ours: set per deployment.
     app_data_privacy_url: str = ""
 
     stancer_api_url: str = "https://api.stancer.com"
