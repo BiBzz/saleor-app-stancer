@@ -17,6 +17,7 @@ from saleor_app_stancer.config import settings
 Response = dict[str, Any]
 
 CONFLICT_MESSAGE = "A delivery for this idempotency key is still in flight"
+NO_INTENT_MESSAGE = "The transaction has no Stancer payment intent"
 UNKNOWN_REFUND_MESSAGE = "Stancer may have processed this refund, check its refunds before refunding again"
 NEVER_PROCESSED_STATUSES = frozenset({status.HTTP_429_TOO_MANY_REQUESTS, status.HTTP_503_SERVICE_UNAVAILABLE})
 
@@ -138,6 +139,8 @@ async def handle_transaction_process_session(payload: dict[str, Any]) -> Respons
     """Poll the intent: Stancer v2 has no webhook to push the final status to us."""
     payment_intent_id = (payload.get("transaction") or {}).get("pspReference") or ""
     amount = _action_amount(payload)
+    if not payment_intent_id:
+        return _response("CHARGE_FAILURE", psp_reference=None, amount=amount, message=NO_INTENT_MESSAGE)
 
     try:
         async with stancer.connect() as api:
@@ -159,6 +162,8 @@ async def handle_transaction_process_session(payload: dict[str, Any]) -> Respons
 async def handle_transaction_charge_requested(payload: dict[str, Any]) -> Response:
     payment_intent_id = (payload.get("transaction") or {}).get("pspReference") or ""
     amount = _action_amount(payload)
+    if not payment_intent_id:
+        return _response("CHARGE_FAILURE", psp_reference=None, amount=amount, message=NO_INTENT_MESSAGE)
 
     async def action() -> Response:
         try:
@@ -187,6 +192,8 @@ async def handle_transaction_charge_requested(payload: dict[str, Any]) -> Respon
 async def handle_transaction_refund_requested(payload: dict[str, Any]) -> Response:
     payment_intent_id = (payload.get("transaction") or {}).get("pspReference") or ""
     amount = _action_amount(payload)
+    if not payment_intent_id:
+        return _response("REFUND_FAILURE", psp_reference=None, amount=amount, message=NO_INTENT_MESSAGE)
 
     async def action() -> Response:
         try:
@@ -218,6 +225,8 @@ async def handle_transaction_refund_requested(payload: dict[str, Any]) -> Respon
 async def handle_transaction_cancelation_requested(payload: dict[str, Any]) -> Response:
     payment_intent_id = (payload.get("transaction") or {}).get("pspReference") or ""
     amount = _action_amount(payload)
+    if not payment_intent_id:
+        return _response("CANCEL_FAILURE", psp_reference=None, amount=amount, message=NO_INTENT_MESSAGE)
 
     async def action() -> Response:
         try:

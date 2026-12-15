@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -143,3 +144,22 @@ async def test_amount_is_omitted_when_the_event_carries_none(stancer_api: FakeSt
 
     assert "amount" not in response
     assert response["result"] == "CANCEL_SUCCESS"
+
+
+@pytest.mark.parametrize(
+    ("handler", "result"),
+    [
+        (handlers.handle_transaction_process_session, "CHARGE_FAILURE"),
+        (handlers.handle_transaction_charge_requested, "CHARGE_FAILURE"),
+        (handlers.handle_transaction_refund_requested, "REFUND_FAILURE"),
+        (handlers.handle_transaction_cancelation_requested, "CANCEL_FAILURE"),
+    ],
+)
+async def test_a_transaction_without_a_payment_intent_fails_without_calling_stancer(
+    stancer_api: FakeStancer, handler: Callable[[dict[str, Any]], Awaitable[handlers.Response]], result: str
+) -> None:
+    response = await handler(session_payload(transaction={"id": "VHJhbnM6MQ==", "pspReference": None}))
+
+    assert response["result"] == result
+    assert response["message"] == handlers.NO_INTENT_MESSAGE
+    assert stancer_api.calls == []
