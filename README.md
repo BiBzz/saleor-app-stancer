@@ -1,6 +1,159 @@
 # Saleor app: Stancer
 
 A [Saleor](https://saleor.io) payment app for [Stancer](https://www.stancer.com),
-built on Saleor's Transactions API.
+built on Saleor's Transactions API. It accepts card payments through Stancer's
+hosted payment page, and handles the charge, refund and cancelation actions
+Saleor requests afterwards.
 
-MIT licensed, see [LICENSE](LICENSE).
+Requires Saleor **3.23** or later. FastAPI, Python 3.12.
+
+## How a payment flows
+
+Stancer v2 is a hosted payment page, not a client side card tokenization API.
+The card number never reaches this app, nor the storefront.
+
+1. The storefront calls `transactionInitialize` on the Saleor API.
+2. Saleor sends `TRANSACTION_INITIALIZE_SESSION` to this app, which creates a
+   Stancer payment intent and answers `CHARGE_ACTION_REQUIRED` with
+   `data.redirectUrl`.
+3. The storefront sends the customer to that URL. They pay on Stancer's page
+   and come back to the return URL.
+4. The storefront calls `transactionProcess`. Saleor sends
+   `TRANSACTION_PROCESS_SESSION`, and this app reads the intent's definitive
+   status from Stancer and reports it.
+
+Stancer v2 publishes no server to server notification, so step 4 is how the
+result reaches Saleor. A customer who never comes back leaves the transaction
+in `CHARGE_ACTION_REQUIRED`, and `transactionProcess` can be called again later
+to settle it.
+
+## Webhooks
+
+Six synchronous webhooks, all on the Transactions API, and no asynchronous one:
+
+| Event | What this app does |
+| --- | --- |
+| `PAYMENT_GATEWAY_INITIALIZE_SESSION` | answers with empty data, there is no client side SDK to configure |
+| `TRANSACTION_INITIALIZE_SESSION` | creates a payment intent, returns the hosted page URL |
+| `TRANSACTION_PROCESS_SESSION` | reads the intent status and reports the result |
+| `TRANSACTION_CHARGE_REQUESTED` | captures an authorized intent |
+| `TRANSACTION_REFUND_REQUESTED` | refunds the intent, fully or partially |
+| `TRANSACTION_CANCELATION_REQUESTED` | cancels the intent |
+
+The app asks Saleor for the `HANDLE_PAYMENTS` permission, and nothing else.
+
+## Install
+
+Serve the app, then install it from the Saleor Dashboard under Configuration,
+Apps, Install external app, with the manifest URL:
+
+```
+https://your-app-host/api/manifest
+```
+
+By script, `appInstall` requires both `appName` and `manifestUrl` since Saleor
+3.23:
+
+```graphql
+mutation {
+  appInstall(
+    input: {
+      appName: "Stancer"
+      manifestUrl: "https://your-app-host/api/manifest"
+      activateAfterInstallation: true
+    }
+  ) {
+    appInstallation { id status }
+    errors { field message code }
+  }
+}
+```
+
+Saleor then posts its install token to `/api/register`, and the app stores it.
+
+## Configuration
+
+Every setting comes from the environment, or from a `.env` file. See
+[`.env.example`](.env.example).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SALEOR_API_URL` | `http://localhost:8000/graphql/` | the Saleor instance, also where the app fetches the JWKS to verify webhook signatures |
+| `APP_URL` | `http://localhost:8001` | public base URL of this app, used to build the manifest's target URLs |
+| `APP_ID` | `stancer` | manifest id, must stay stable across deployments of the same app |
+| `APP_NAME` | `Stancer` | name shown in the Dashboard |
+| `APP_AUTHOR`, `APP_HOMEPAGE_URL`, `APP_SUPPORT_URL`, `APP_DATA_PRIVACY_URL` | empty | optional manifest fields, omitted when empty |
+| `STANCER_SECRET_KEY` | empty | Stancer API key, used as the HTTP Basic username with an empty password |
+| `STANCER_API_URL` | `https://api.stancer.com/v2` | Stancer API base URL |
+| `STANCER_CAPTURE` | `true` | capture the payment as soon as it is authorized |
+| `STANCER_THREEDS` | `required` | 3-D Secure policy sent with the payment intent |
+| `STANCER_PAYMENT_METHODS` | `["card"]` | methods offered on the hosted page |
+| `STANCER_TIMEOUT_SECONDS` | `30` | HTTP timeout on Stancer calls |
+| `RETURN_URLS` | `{}` | JSON mapping of Saleor channel slug to return URL, used when the storefront sends no `returnUrl` |
+| `DEFAULT_RETURN_URL` | empty | return URL for channels absent from `RETURN_URLS` |
+| `DATABASE_URL` | `sqlite:///./saleor_app_stancer.db` | holds the install token and the replay log |
+
+A storefront that passes `returnUrl` in the `data` of `transactionInitialize`
+overrides `RETURN_URLS`. Install the `postgres` extra to point `DATABASE_URL`
+at PostgreSQL.
+
+## Idempotency
+
+Saleor 3.23 attaches an `idempotencyKey` to every charge, refund and
+cancelation request, and repeats the same key when it retries a delivery. This
+app records the response it sent for each key and replays it rather than asking
+Stancer a second time, so a retried refund does not refund twice. A delivery
+whose own work failed releases its key, so the next retry does run.
+
+`TRANSACTION_PROCESS_SESSION` carries no such key and is not deduplicated: it
+is a status read, and repeating it is the point.
+
+## Run it
+
+```bash
+uv sync
+cp .env.example .env
+uv run uvicorn saleor_app_stancer.app:app --reload --port 8001
+```
+
+With Docker, which is what Saleor needs to reach the app by name on a shared
+network:
+
+```bash
+docker compose up -d --build
+```
+
+## Tests
+
+```bash
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+```
+
+The subscription documents in the manifest can be validated against any Saleor
+release's own GraphQL schema:
+
+```bash
+uv run python scripts/validate_subscriptions.py 3.23.45
+```
+
+## What is verified, and what is not
+
+The manifest shape, the webhook subscription documents, the synchronous
+response schemas and the `idempotencyKey` field were checked against Saleor
+**3.23.45**'s own published GraphQL schema and response validation code. An
+earlier version of this code ran against a live Saleor 3.20 instance, where the
+install handshake, the signature verification and a real
+`PAYMENT_GATEWAY_INITIALIZE_SESSION` delivery were confirmed end to end.
+
+Not yet exercised against a live account: the full Stancer payment flow, from
+intent to hosted page to return. The amount unit is treated as minor units
+(centimes), matching the `amount: 50` example in Stancer's OpenAPI v2 spec,
+and that is the first thing to confirm on a real test payment.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Built by
+[Business Agile](https://businessagile.eu), a European custom software studio.

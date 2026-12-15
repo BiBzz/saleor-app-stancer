@@ -1,0 +1,104 @@
+# Architecture
+
+## Why the integration has this shape
+
+Stancer v2 is a hosted payment page. `POST /v2/payment_intents/` answers with a
+`url` the customer is sent to, and the card is entered on Stancer's own page.
+There is no client side tokenization step, so the storefront needs no Stancer
+SDK and no publishable key, and this app never sees a card number.
+
+Stancer's OpenAPI v2 spec documents no server to server notification: there is
+no `notif`, `webhook` or `hook` schema in it. The payment result therefore
+reaches Saleor only when the customer comes back to the return URL and the
+storefront calls `transactionProcess`, which makes this app read the intent's
+status with a `GET`. Two consequences:
+
+- there is no Stancer signature scheme to implement, only Saleor's;
+- a customer who abandons the hosted page leaves the Saleor transaction in
+  `CHARGE_ACTION_REQUIRED`, and nothing resolves it until `transactionProcess`
+  is called again. A storefront that wants to settle those should call it from
+  a scheduled job, not only on the return trip.
+
+## Payments only
+
+The app declares `HANDLE_PAYMENTS` and six synchronous transaction webhooks,
+and nothing else. Order events (`ORDER_CONFIRMED` and friends) belong to
+whatever system owns the merchant's own fulfilment rules, which installs its
+own Saleor app with its own permissions. Saleor delivers an event to every app
+subscribed to it, so there is nothing to forward between the two, no shared
+secret, and no failure mode where a successful payment loses a downstream
+side effect.
+
+## Verifying Saleor's signature
+
+Saleor signs a webhook as a JWS with a detached payload (RFC 7797, `b64:
+false`) over the raw request body. The compact token carries an empty payload
+segment, so the raw body has to be handed to PyJWT separately through
+`detached_payload`.
+
+`PyJWKClient.get_signing_key_from_jwt()` cannot be used: it decodes the whole
+token to read `kid`, and that fails on an empty payload segment before the body
+can be supplied. The key id is read with `jwt.get_unverified_header()`, which
+only touches the header segment, and the key is then fetched with
+`get_signing_key(kid)`.
+
+The JWKS is fetched from `SALEOR_API_URL`, so a valid signature also proves the
+delivery came from the Saleor instance this app is configured for.
+
+The final JSON body is flat: fields asked for inside `... on SomeType { a b }`
+arrive as `{"a": ..., "b": ...}`, not nested under a key named after the
+subscription field.
+
+## Idempotency
+
+Since Saleor 3.23, `TransactionChargeRequested`, `TransactionRefundRequested`
+and `TransactionCancelationRequested` carry an `idempotencyKey`, and a delivery
+retry repeats the same key. `TransactionInitializeSession` has one too.
+
+`handlers._run_once` claims the key in the `processed_action` table before doing
+any work, stores the response it sent, and replays that stored response for any
+later delivery of the same key. A unique index on the key is what makes the
+claim safe: a second concurrent delivery fails to insert, finds no stored
+response yet, and is answered with a failure result rather than being allowed
+to charge or refund a second time. Work that raises releases the claim, so a
+genuine retry after an outage does run.
+
+`TransactionProcessSession` carries no key and is deliberately not
+deduplicated: it reads a status, and repeating it is how a pending payment gets
+settled.
+
+## Mapping Stancer statuses to Saleor results
+
+Saleor 3.23 validates a synchronous response against a strict schema, and the
+allowed `result` values differ per event. The session events accept
+`CHARGE_SUCCESS`, `CHARGE_ACTION_REQUIRED` and `CHARGE_FAILURE` (among the
+authorization variants), while the requested action events accept only the
+success or failure value for their own action.
+
+| Stancer intent status | Session result | Charge requested result |
+| --- | --- | --- |
+| `captured`, `authorized`, `processing` | `CHARGE_SUCCESS` | `CHARGE_SUCCESS` after capture |
+| `require_payment_method`, `require_authentication`, `require_authorization` | `CHARGE_ACTION_REQUIRED` | `CHARGE_FAILURE`, no third value is allowed |
+| `canceled`, `unpaid` | `CHARGE_FAILURE` | `CHARGE_FAILURE` |
+
+The response `amount` is optional since Saleor 3.21, and Saleor falls back to
+the requested amount when it is absent. This app sends it when the event
+carried one and omits it otherwise, which is what lets a pre-3.21 style
+cancelation payload without `action.amount` still be answered correctly.
+
+`pspReference` is mandatory on a successful response and optional on a failure
+or action required one, so the failure paths omit it rather than sending an
+empty string.
+
+## Keeping up with Saleor
+
+`scripts/validate_subscriptions.py` downloads a given Saleor tag's own
+`schema.graphql` and validates every subscription document in the manifest
+against it:
+
+```bash
+uv run python scripts/validate_subscriptions.py 3.23.45
+```
+
+That is how the manifest was checked for 3.23.45. It is a CI job that is
+allowed to fail, since it needs network access.
