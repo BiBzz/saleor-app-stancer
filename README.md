@@ -88,7 +88,7 @@ Every setting comes from the environment, or from a `.env` file. See
 | `STANCER_CAPTURE` | `true` | capture the payment as soon as it is authorized; when false, or when the channel uses Saleor's authorization flow, the payment is reported as an authorization and captured on Saleor's charge request |
 | `STANCER_THREEDS` | `required` | 3-D Secure policy sent with the payment intent |
 | `STANCER_PAYMENT_METHODS` | `["card"]` | methods offered on the hosted page |
-| `STANCER_TIMEOUT_SECONDS` | `30` | deadline for all Stancer calls of one webhook delivery, retries included; keep it under Saleor's synchronous webhook timeout |
+| `STANCER_TIMEOUT_SECONDS` | `15` | deadline for all Stancer calls of one webhook delivery, retries included; keep it under the 18 s Saleor waits for a synchronous webhook |
 | `RETURN_URLS` | `{}` | JSON mapping of Saleor channel slug to return URL, used when the storefront sends no `returnUrl` |
 | `DEFAULT_RETURN_URL` | empty | return URL for channels absent from `RETURN_URLS` |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./saleor_app_stancer.db` | holds the install token and the replay log |

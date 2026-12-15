@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     stancer_capture: bool = True
     stancer_threeds: ThreeDSMode = ThreeDSMode.REQUIRED
     stancer_payment_methods: list[PaymentMethod] = [PaymentMethod.CARD]
-    stancer_timeout_seconds: float = 30.0
+    # Saleor stops waiting for a synchronous webhook after 18 s.
+    stancer_timeout_seconds: float = 15.0
 
     # Fallback return URLs per Saleor channel slug, used when the storefront
     # sends no `returnUrl` of its own.
