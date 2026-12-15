@@ -5,7 +5,12 @@ description = "Saleor payment app for Stancer, on the Transactions API"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
-authors = [{ name = "Business Agile" }]
+authors = [
+    { name = "Alexandre BERREBI", email = "alexandre.berrebi@businessagile.eu" },
+]
+maintainers = [
+    { name = "Business Agile", email = "contact@businessagile.eu" },
+]
 keywords = ["saleor", "stancer", "payments", "ecommerce"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -30,8 +35,9 @@ server = ["uvicorn[standard]>=0.31.0"]
 postgres = ["asyncpg==0.32.0"]
 
 [project.urls]
-Homepage = "https://gitlab.com/businessagile/saleor-app-stancer"
-Source = "https://gitlab.com/businessagile/saleor-app-stancer"
+Homepage = "https://github.com/BiBzz/saleor-app-stancer"
+Repository = "https://github.com/BiBzz/saleor-app-stancer"
+Issues = "https://github.com/BiBzz/saleor-app-stancer/issues"
 
 [build-system]
 requires = ["hatchling"]
