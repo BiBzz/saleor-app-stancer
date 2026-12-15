@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -13,6 +14,8 @@ from whenever import Instant
 
 from saleor_app_stancer import stancer, storage
 from saleor_app_stancer.config import settings
+
+logger = logging.getLogger("saleor_app_stancer")
 
 Response = dict[str, Any]
 
@@ -116,7 +119,11 @@ async def handle_transaction_initialize_session(payload: dict[str, Any]) -> Resp
     currency = (payload.get("action") or {}).get("currency") or ""
     data = payload.get("data") or {}
     channel_slug = ((payload.get("sourceObject") or {}).get("channel") or {}).get("slug")
-    return_url = data.get("returnUrl") or settings.return_url_for(channel_slug)
+    requested = data.get("returnUrl") or ""
+    if requested and not settings.accepts_return_url(requested):
+        logger.warning("Return URL %r is not on a configured site, using the channel's", requested)
+        requested = ""
+    return_url = requested or settings.return_url_for(channel_slug)
     auto_capture = _auto_capture(payload)
 
     async def action() -> Response:

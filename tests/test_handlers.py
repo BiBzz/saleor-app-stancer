@@ -51,6 +51,18 @@ async def test_initialize_falls_back_to_the_channel_return_url(
     assert stancer_api.last_body["return_url"] == "https://shop.example.com/back"
 
 
+async def test_initialize_ignores_a_return_url_on_another_site(
+    stancer_api: FakeStancer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "return_urls", {"shop": "https://shop.example.com/back"})
+
+    await handlers.handle_transaction_initialize_session(
+        session_payload(data={"returnUrl": "https://phishing.example.net/shop.example.com/return"})
+    )
+
+    assert stancer_api.last_body["return_url"] == "https://shop.example.com/back"
+
+
 async def test_initialize_reports_a_stancer_error_without_a_psp_reference(
     stancer_api: FakeStancer,
 ) -> None:

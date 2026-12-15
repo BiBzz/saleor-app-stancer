@@ -43,7 +43,10 @@ async def test_the_whole_exchange_ends_within_the_timeout(monkeypatch: pytest.Mo
             await asyncio.sleep(1)
 
 
-async def test_initialize_posts_the_expected_body(stancer_api: FakeStancer) -> None:
+async def test_initialize_posts_the_expected_body(
+    stancer_api: FakeStancer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "return_urls", {"shop": "https://shop.example.com/back"})
     await handlers.handle_transaction_initialize_session(
         session_payload(data={"returnUrl": "https://shop.example.com/return"})
     )

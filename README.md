@@ -69,7 +69,9 @@ mutation {
 }
 ```
 
-Saleor then posts its install token to `/api/register`, and the app stores it.
+Saleor then posts its install token to `/api/register`. The app keeps it only
+if the request names `SALEOR_API_URL` and that Saleor accepts the token, so a
+third party cannot replace the installation.
 
 ## Configuration
 
@@ -100,7 +102,9 @@ and hands it the key, URL and timeout from the variables above: aiostancer's
 own `STANCER_*` variables are not read for those, and a `.env` file works.
 
 A storefront that passes `returnUrl` in the `data` of `transactionInitialize`
-overrides `RETURN_URLS`. Install the `postgres` extra to point `DATABASE_URL`
+overrides `RETURN_URLS`, provided it lands on the same scheme and host as one of
+the configured return URLs; any other is ignored, so the hosted page cannot be
+turned into an open redirect. Install the `postgres` extra to point `DATABASE_URL`
 at PostgreSQL.
 
 ## Idempotency

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 from aiostancer.types import PaymentMethod, ThreeDSMode
+from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +35,18 @@ class Settings(BaseSettings):
     default_return_url: str = ""
 
     database_url: str = "sqlite+aiosqlite:///./saleor_app_stancer.db"
+
+    @field_validator("saleor_api_url")
+    @classmethod
+    def _an_http_url(cls, value: str) -> str:
+        AnyHttpUrl(value)
+        return value
+
+    def accepts_return_url(self, url: str) -> bool:
+        """Whether a return URL sent by the storefront lands on one of the configured sites."""
+        configured = [*self.return_urls.values(), self.default_return_url]
+        origin = urlsplit(url)[:2]
+        return any(origin == urlsplit(known)[:2] for known in configured if known)
 
     def return_url_for(self, channel_slug: str | None) -> str:
         if channel_slug and channel_slug in self.return_urls:
