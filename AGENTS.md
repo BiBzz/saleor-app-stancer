@@ -28,8 +28,9 @@ once.
   Alias on a clash, `from httpx2 import Response as HTTPXResponse`. Standard
   library namespace modules (`asyncio`, `json`, `logging`, `re`) are the
   exception.
-- **Named HTTP status codes.** `http.HTTPStatus.NOT_FOUND`, never `404`,
-  neither in the code nor in the tests.
+- **Named HTTP status codes.** `from fastapi import status`, then
+  `status.HTTP_404_NOT_FOUND`, never `404`, neither in the code nor in the
+  tests. `http.HTTPStatus` is only for a library without FastAPI.
 - **Comments are a failure of clear code.** At most one line, in English,
   and only for something the code cannot say itself, such as a verified
   trap. Design rationale belongs in `docs/architecture.md` and in commit

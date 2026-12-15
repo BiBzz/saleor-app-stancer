@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import json
-from http import HTTPStatus
 
 import pytest
+from fastapi import status
 from httpx2 import AsyncClient
 
 from saleor_app_stancer import storage
@@ -13,21 +13,21 @@ from tests.conftest import Keypair, publish_jwks, sign_detached
 async def test_manifest_is_served(client: AsyncClient) -> None:
     response = await client.get("/api/manifest")
 
-    assert response.status_code == HTTPStatus.OK
+    assert response.status_code == status.HTTP_200_OK
     assert response.json()["permissions"] == ["HANDLE_PAYMENTS"]
 
 
 async def test_install_handshake_stores_the_token(client: AsyncClient) -> None:
     response = await client.post("/api/register", json={"auth_token": "saleor-token"})
 
-    assert response.status_code == HTTPStatus.OK
+    assert response.status_code == status.HTTP_200_OK
     assert await storage.read_auth_token() == "saleor-token"
 
 
 async def test_install_handshake_rejects_a_body_without_a_token(client: AsyncClient) -> None:
     response = await client.post("/api/register", json={})
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
 async def test_an_unsigned_webhook_is_refused(client: AsyncClient) -> None:
@@ -37,7 +37,7 @@ async def test_an_unsigned_webhook_is_refused(client: AsyncClient) -> None:
         headers={"Saleor-Event": "transaction_charge_requested"},
     )
 
-    assert response.status_code == HTTPStatus.UNAUTHORIZED
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 async def test_an_unknown_event_is_acknowledged_without_action(
@@ -56,5 +56,5 @@ async def test_an_unknown_event_is_acknowledged_without_action(
         },
     )
 
-    assert response.status_code == HTTPStatus.OK
+    assert response.status_code == status.HTTP_200_OK
     assert response.json() == {}

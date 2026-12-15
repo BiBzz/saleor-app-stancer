@@ -19,7 +19,7 @@ Changed:
 - Timestamps come from `whenever` rather than `datetime`, which makes the
   absence of a naive local time structural rather than a convention.
 - Third party libraries are imported by name rather than by module, and HTTP
-  status codes are `http.HTTPStatus` members rather than bare integers.
+  status codes are `fastapi.status` constants rather than bare integers.
 - No route path ends with a slash and `redirect_slashes` is off, so a client
   calls exactly the path the manifest declares. A test walks the routes.
 - `scripts/validate_subscriptions.py` is a typer command rather than a hand
