@@ -1,0 +1,29 @@
+name: saleor-app-stancer
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+psycopg://stancer:stancer@app-db/stancer
+    ports:
+      - "8001:8000"
+    depends_on:
+      - app-db
+
+  app-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=stancer
+      - POSTGRES_PASSWORD=stancer
+      - POSTGRES_DB=stancer
+    volumes:
+      - app-db:/var/lib/postgresql/data
+
+volumes:
+  app-db:

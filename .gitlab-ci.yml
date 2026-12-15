@@ -1,0 +1,42 @@
+stages:
+  - verify
+
+.verify:
+  stage: verify
+  image: python:3.12-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  cache:
+    key:
+      files:
+        - uv.lock
+    paths:
+      - .uv-cache
+  variables:
+    UV_CACHE_DIR: .uv-cache
+  before_script:
+    - pip install --no-cache-dir uv
+    - uv sync --frozen
+
+lint:
+  extends: .verify
+  script:
+    - uv run ruff check .
+    - uv run ruff format --check .
+
+test:
+  extends: .verify
+  script:
+    - uv run pytest -q
+
+typecheck:
+  extends: .verify
+  script:
+    - uv run mypy
+
+subscriptions:
+  extends: .verify
+  allow_failure: true
+  script:
+    - uv run python scripts/validate_subscriptions.py
