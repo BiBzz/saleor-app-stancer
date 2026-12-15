@@ -3,35 +3,16 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime
-from sqlalchemy.engine import Dialect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, SQLModel, select
 from sqlmodel.ext.asyncio.session import AsyncSession
-from whenever import Instant, PlainDateTime
+from whenever import Instant
 
+from saleor_app_stancer.columns import InstantType
 from saleor_app_stancer.config import settings
-
-
-class InstantType(TypeDecorator[Instant]):
-    """An Instant stored as a UTC timestamp: the one place it meets a SQL datetime."""
-
-    impl = DateTime(timezone=True)
-    cache_ok = True
-
-    def process_bind_param(self, value: Instant | None, dialect: Dialect) -> datetime | None:
-        return None if value is None else value.to_stdlib()
-
-    def process_result_value(self, value: Any, dialect: Dialect) -> Instant | None:
-        if value is None:
-            return None
-        # SQLite keeps no offset: the naive value read back is the UTC one written.
-        return Instant(value) if value.tzinfo else PlainDateTime(value).assume_utc()
 
 
 class AppInstallation(SQLModel, table=True):
