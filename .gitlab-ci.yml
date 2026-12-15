@@ -16,7 +16,7 @@ stages:
   variables:
     UV_CACHE_DIR: .uv-cache
   before_script:
-    - pip install --no-cache-dir uv
+    - pip install --no-cache-dir uv==0.13.4
     - uv sync --frozen
 
 lint:

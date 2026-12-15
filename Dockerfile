@@ -1,13 +1,14 @@
 # slim, not alpine: asyncpg's prebuilt wheels target manylinux, not musllinux.
 FROM python:3.12-slim AS builder
 
+COPY --from=ghcr.io/astral-sh/uv:0.13.4 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
-
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
-RUN uv pip install --system --no-cache ".[server,postgres]"
+RUN uv sync --frozen --no-dev --no-editable --extra server --extra postgres
 
 FROM python:3.12-slim
 
@@ -15,12 +16,11 @@ WORKDIR /app
 
 RUN adduser --disabled-password --gecos "" appuser
 
-COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
-COPY --from=builder /usr/local/bin /usr/local/bin
-COPY --chown=appuser:appuser src ./src
+COPY --from=builder /app/.venv /app/.venv
 
 USER appuser
 
+ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 
