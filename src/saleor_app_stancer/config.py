@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    saleor_api_url: str = "http://localhost:8000/graphql/"
+    app_url: str = "http://localhost:8001"
+
+    app_id: str = "stancer"
+    app_name: str = "Stancer"
+    app_author: str = ""
+    app_homepage_url: str = ""
+    app_support_url: str = ""
+    app_data_privacy_url: str = ""
+
+    stancer_api_url: str = "https://api.stancer.com/v2"
+    stancer_secret_key: str = ""
+    stancer_capture: bool = True
+    stancer_threeds: str = "required"
+    stancer_payment_methods: list[str] = ["card"]
+    stancer_timeout_seconds: float = 30.0
+
+    # Fallback return URLs per Saleor channel slug, used when the storefront
+    # sends no `returnUrl` of its own.
+    return_urls: dict[str, str] = {}
+    default_return_url: str = ""
+
+    database_url: str = "sqlite:///./saleor_app_stancer.db"
+
+    def return_url_for(self, channel_slug: str | None) -> str:
+        if channel_slug and channel_slug in self.return_urls:
+            return self.return_urls[channel_slug]
+        if self.default_return_url:
+            return self.default_return_url
+        if self.return_urls:
+            return next(iter(self.return_urls.values()))
+        return ""
+
+
+settings = Settings()
