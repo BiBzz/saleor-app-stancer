@@ -12,6 +12,9 @@ Changed:
   `https://api.stancer.com`). A deployment that sets it must drop the suffix.
 - Stancer calls are retried on throttling and transient failures, within
   `STANCER_TIMEOUT_SECONDS` overall.
+- A payment created without auto capture (`STANCER_CAPTURE=false`, or a
+  channel on Saleor's authorization flow) is reported as an authorization,
+  so Saleor offers the capture, instead of as a charge.
 - A refund whose outcome is unknown (timeout, broken connection, 5xx, or an
   answer that cannot be read) stays pending in Saleor and keeps its
   idempotency key, rather than being reported failed or sent again.

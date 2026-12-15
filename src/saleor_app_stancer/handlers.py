@@ -87,12 +87,19 @@ def _not_processed(exc: Exception) -> bool:
     return isinstance(exc, StancerTransportError) and isinstance(exc.__cause__, ConnectError | ConnectTimeout)
 
 
-def _intent_result(status: PaymentIntentStatus) -> str:
+def _auto_capture(payload: dict[str, Any]) -> bool:
+    return settings.stancer_capture and (payload.get("action") or {}).get("actionType") != "AUTHORIZATION"
+
+
+def _intent_result(status: PaymentIntentStatus, *, auto_capture: bool) -> str:
+    flow = "CHARGE" if auto_capture else "AUTHORIZATION"
+    if status == PaymentIntentStatus.AUTHORIZED:
+        return f"{flow}_SUCCESS"
     if status in stancer.SUCCESSFUL_INTENT_STATUSES:
         return "CHARGE_SUCCESS"
     if status in stancer.PENDING_INTENT_STATUSES:
-        return "CHARGE_ACTION_REQUIRED"
-    return "CHARGE_FAILURE"
+        return f"{flow}_ACTION_REQUIRED"
+    return f"{flow}_FAILURE"
 
 
 def _refund_result(status: RefundStatus) -> str:
@@ -109,6 +116,7 @@ async def handle_transaction_initialize_session(payload: dict[str, Any]) -> Resp
     data = payload.get("data") or {}
     channel_slug = ((payload.get("sourceObject") or {}).get("channel") or {}).get("slug")
     return_url = data.get("returnUrl") or settings.return_url_for(channel_slug)
+    auto_capture = _auto_capture(payload)
 
     async def action() -> Response:
         try:
@@ -116,7 +124,7 @@ async def handle_transaction_initialize_session(payload: dict[str, Any]) -> Resp
                 intent = await api.payment_intents.create(
                     amount=stancer.to_minor_units(amount or 0),
                     currency=Currency(currency.lower()),
-                    auto_capture=settings.stancer_capture,
+                    auto_capture=auto_capture,
                     threeds=settings.stancer_threeds,
                     methods_allowed=settings.stancer_payment_methods,
                     return_url=return_url or None,
@@ -124,7 +132,7 @@ async def handle_transaction_initialize_session(payload: dict[str, Any]) -> Resp
         except StancerAPIError as exc:
             return _response("CHARGE_FAILURE", psp_reference=None, amount=amount, message=str(exc))
         return _response(
-            "CHARGE_ACTION_REQUIRED",
+            "CHARGE_ACTION_REQUIRED" if auto_capture else "AUTHORIZATION_ACTION_REQUIRED",
             psp_reference=intent.id,
             amount=amount,
             data={"redirectUrl": intent.url},
@@ -148,8 +156,9 @@ async def handle_transaction_process_session(payload: dict[str, Any]) -> Respons
     except StancerAPIError as exc:
         return _response("CHARGE_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc))
 
-    result = _intent_result(intent.status)
-    if result == "CHARGE_SUCCESS":
+    auto_capture = _auto_capture(payload) if intent.auto_capture is None else intent.auto_capture
+    result = _intent_result(intent.status, auto_capture=auto_capture)
+    if result.endswith("_SUCCESS"):
         return _response(result, psp_reference=payment_intent_id, amount=amount)
     return _response(
         result,

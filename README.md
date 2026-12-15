@@ -85,7 +85,7 @@ Every setting comes from the environment, or from a `.env` file. See
 | `APP_AUTHOR`, `APP_HOMEPAGE_URL`, `APP_SUPPORT_URL`, `APP_DATA_PRIVACY_URL` | empty | optional manifest fields, omitted when empty |
 | `STANCER_SECRET_KEY` | empty | Stancer API key, used as the HTTP Basic username with an empty password |
 | `STANCER_API_URL` | `https://api.stancer.com` | Stancer API base URL, without the `/v2` version prefix |
-| `STANCER_CAPTURE` | `true` | capture the payment as soon as it is authorized |
+| `STANCER_CAPTURE` | `true` | capture the payment as soon as it is authorized; when false, or when the channel uses Saleor's authorization flow, the payment is reported as an authorization and captured on Saleor's charge request |
 | `STANCER_THREEDS` | `required` | 3-D Secure policy sent with the payment intent |
 | `STANCER_PAYMENT_METHODS` | `["card"]` | methods offered on the hosted page |
 | `STANCER_TIMEOUT_SECONDS` | `30` | HTTP timeout on Stancer calls, and the time budget for retrying one |

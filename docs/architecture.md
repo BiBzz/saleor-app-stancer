@@ -119,9 +119,18 @@ success or failure value for their own action.
 
 | Stancer intent status | Session result | Charge requested result |
 | --- | --- | --- |
-| `captured`, `authorized`, `processing` | `CHARGE_SUCCESS` | `CHARGE_SUCCESS` after capture |
-| `require_payment_method`, `require_authentication`, `require_authorization` | `CHARGE_ACTION_REQUIRED` | `CHARGE_FAILURE`, no third value is allowed |
-| `canceled`, `unpaid` | `CHARGE_FAILURE` | `CHARGE_FAILURE` |
+| `captured`, `processing` | `CHARGE_SUCCESS` | `CHARGE_SUCCESS` |
+| `authorized` | `CHARGE_SUCCESS`, or `AUTHORIZATION_SUCCESS` without auto capture | `CHARGE_SUCCESS` after capture |
+| `require_payment_method`, `require_authentication`, `require_authorization` | `CHARGE_ACTION_REQUIRED` or `AUTHORIZATION_ACTION_REQUIRED` | `CHARGE_FAILURE`, no third value is allowed |
+| `canceled`, `unpaid` | `CHARGE_FAILURE` or `AUTHORIZATION_FAILURE` | `CHARGE_FAILURE` |
+
+The intent is created with Stancer's `capture` (`auto_capture` in aiostancer)
+set only when `STANCER_CAPTURE` is true and Saleor's `actionType` is not
+`AUTHORIZATION`. Without auto capture, an authorized intent is reported as an
+authorization, so Saleor offers the capture and sends
+`TRANSACTION_CHARGE_REQUESTED`; reporting it as charged would leave the
+authorization to expire uncaptured. The session reads the flow from the
+intent's own `capture` field, and from the event when Stancer omits it.
 
 The response `amount` is optional since Saleor 3.21, and Saleor falls back to
 the requested amount when it is absent. This app sends it when the event

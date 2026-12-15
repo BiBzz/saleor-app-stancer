@@ -86,6 +86,39 @@ async def test_process_maps_every_intent_status(stancer_api: FakeStancer, status
     assert response["pspReference"] == "pi_1"
 
 
+@pytest.mark.parametrize(
+    ("status", "result"),
+    [
+        ("authorized", "AUTHORIZATION_SUCCESS"),
+        ("captured", "CHARGE_SUCCESS"),
+        ("require_authentication", "AUTHORIZATION_ACTION_REQUIRED"),
+        ("canceled", "AUTHORIZATION_FAILURE"),
+    ],
+)
+async def test_process_reports_an_authorization_when_the_intent_is_not_auto_captured(
+    stancer_api: FakeStancer, status: str, result: str
+) -> None:
+    stancer_api.intent_status = status
+    stancer_api.auto_capture = False
+
+    response = await handlers.handle_transaction_process_session(session_payload())
+
+    assert response["result"] == result
+
+
+@pytest.mark.parametrize(("action_type", "capture_setting"), [("AUTHORIZATION", True), ("CHARGE", False)])
+async def test_initialize_only_authorizes_when_saleor_or_the_settings_ask(
+    stancer_api: FakeStancer, monkeypatch: pytest.MonkeyPatch, action_type: str, capture_setting: bool
+) -> None:
+    monkeypatch.setattr(settings, "stancer_capture", capture_setting)
+    payload = session_payload(action={"actionType": action_type, "amount": 42.5, "currency": "EUR"})
+
+    response = await handlers.handle_transaction_initialize_session(payload)
+
+    assert response["result"] == "AUTHORIZATION_ACTION_REQUIRED"
+    assert stancer_api.last_body["capture"] is False
+
+
 async def test_charge_captures_an_authorized_intent(stancer_api: FakeStancer) -> None:
     stancer_api.intent_status = "authorized"
 
