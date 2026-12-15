@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt import PyJWKClient
@@ -11,6 +12,7 @@ from jwt.algorithms import RSAAlgorithm
 from jwt.api_jws import PyJWS
 
 from saleor_app_stancer import signature, storage
+from saleor_app_stancer.app import app
 from saleor_app_stancer.config import settings
 
 KID = "test-key-1"
@@ -19,12 +21,21 @@ Keypair = tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]
 
 
 @pytest.fixture(autouse=True)
-def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(settings, "database_url", f"sqlite:///{tmp_path / 'test.db'}")
-    storage.reset_engine()
-    storage.init_db()
+async def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+    await storage.reset_engine()
+    await storage.init_db()
     yield
-    storage.reset_engine()
+    await storage.reset_engine()
+
+
+@pytest.fixture
+async def client() -> AsyncIterator[httpx.AsyncClient]:
+    """The app itself, called in process. The database fixture stands in for its lifespan."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://app.test"
+    ) as http_client:
+        yield http_client
 
 
 @pytest.fixture(autouse=True)

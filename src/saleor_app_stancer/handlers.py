@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from typing import Any
+
+from whenever import Instant
 
 from saleor_app_stancer import stancer, storage
 from saleor_app_stancer.config import settings
@@ -15,7 +16,7 @@ CONFLICT_MESSAGE = "A delivery for this idempotency key is still in flight"
 
 
 def _now_iso() -> str:
-    return datetime.now(UTC).isoformat()
+    return Instant.now().format_iso()
 
 
 def _action_amount(payload: dict[str, Any]) -> float | None:
@@ -45,12 +46,12 @@ async def _run_once(
     if not idempotency_key:
         return await action()
 
-    replayed = storage.replay_action(idempotency_key)
+    replayed = await storage.replay_action(idempotency_key)
     if replayed is not None:
         return replayed
 
-    if not storage.claim_action(idempotency_key):
-        replayed = storage.replay_action(idempotency_key)
+    if not await storage.claim_action(idempotency_key):
+        replayed = await storage.replay_action(idempotency_key)
         if replayed is not None:
             return replayed
         return _response(conflict_result, psp_reference=None, amount=amount, message=CONFLICT_MESSAGE)
@@ -58,9 +59,9 @@ async def _run_once(
     try:
         response = await action()
     except Exception:
-        storage.release_action(idempotency_key)
+        await storage.release_action(idempotency_key)
         raise
-    storage.record_action_response(idempotency_key, response)
+    await storage.record_action_response(idempotency_key, response)
     return response
 
 

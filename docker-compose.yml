@@ -9,7 +9,7 @@ services:
     env_file:
       - .env
     environment:
-      - DATABASE_URL=postgresql+psycopg://stancer:stancer@app-db/stancer
+      - DATABASE_URL=postgresql+asyncpg://stancer:stancer@app-db/stancer
     ports:
       - "8001:8000"
     depends_on:

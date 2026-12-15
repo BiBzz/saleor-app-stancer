@@ -21,7 +21,7 @@ logger = logging.getLogger("saleor_app_stancer")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    storage.init_db()
+    await storage.init_db()
     yield
 
 
@@ -44,7 +44,7 @@ async def register(request: Request) -> dict[str, Any]:
     token = body.get("auth_token")
     if not token:
         raise HTTPException(status_code=400, detail="Missing auth_token")
-    storage.store_auth_token(token)
+    await storage.store_auth_token(token)
     return {}
 
 

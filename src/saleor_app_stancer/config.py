@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     return_urls: dict[str, str] = {}
     default_return_url: str = ""
 
-    database_url: str = "sqlite:///./saleor_app_stancer.db"
+    database_url: str = "sqlite+aiosqlite:///./saleor_app_stancer.db"
 
     def return_url_for(self, channel_slug: str | None) -> str:
         if channel_slug and channel_slug in self.return_urls:

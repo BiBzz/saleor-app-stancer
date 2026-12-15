@@ -35,8 +35,12 @@ def _base_url() -> str:
     return settings.stancer_api_url.rstrip("/")
 
 
+def _client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=settings.stancer_timeout_seconds)
+
+
 async def _request(method: str, path: str, *, json_body: dict[str, Any] | None = None) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=settings.stancer_timeout_seconds) as client:
+    async with _client() as client:
         response = await client.request(
             method,
             f"{_base_url()}{path}",

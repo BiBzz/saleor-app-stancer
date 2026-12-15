@@ -91,7 +91,7 @@ Every setting comes from the environment, or from a `.env` file. See
 | `STANCER_TIMEOUT_SECONDS` | `30` | HTTP timeout on Stancer calls |
 | `RETURN_URLS` | `{}` | JSON mapping of Saleor channel slug to return URL, used when the storefront sends no `returnUrl` |
 | `DEFAULT_RETURN_URL` | empty | return URL for channels absent from `RETURN_URLS` |
-| `DATABASE_URL` | `sqlite:///./saleor_app_stancer.db` | holds the install token and the replay log |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./saleor_app_stancer.db` | holds the install token and the replay log |
 
 A storefront that passes `returnUrl` in the `data` of `transactionInitialize`
 overrides `RETURN_URLS`. Install the `postgres` extra to point `DATABASE_URL`

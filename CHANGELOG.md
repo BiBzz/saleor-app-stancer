@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- The database layer is now asynchronous: SQLModel's `AsyncSession` over
+  `aiosqlite` by default and `asyncpg` for Postgres, so a webhook handler no
+  longer blocks the event loop while it reads or writes the replay log.
+- Timestamps come from `whenever` rather than `datetime`, which makes the
+  absence of a naive local time structural rather than a convention.
+- `httpx` is pinned at `>=0.28.1`, its current release.
+
+Removed:
+
+- The `respx` development dependency. The Stancer API is now faked with
+  `httpx.MockTransport`, which ships with `httpx` itself and therefore cannot
+  hold back an `httpx` upgrade.
+
 ## 0.2.0
 
 First release of the app as a repository of its own, extracted from a private

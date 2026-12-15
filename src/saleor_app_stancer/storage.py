@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
-from functools import lru_cache
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Field, Session, SQLModel, create_engine, select
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlmodel import Field, SQLModel, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+from whenever import Instant
 
 from saleor_app_stancer.config import settings
+
+
+def _now() -> datetime:
+    return Instant.now().to_stdlib()
 
 
 class AppInstallation(SQLModel, table=True):
@@ -19,7 +24,7 @@ class AppInstallation(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     auth_token: str
-    installed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    installed_at: datetime = Field(default_factory=_now)
 
 
 class ProcessedAction(SQLModel, table=True):
@@ -28,41 +33,52 @@ class ProcessedAction(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     idempotency_key: str = Field(unique=True, index=True)
     response: str | None = Field(default=None)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = Field(default_factory=_now)
 
 
-@lru_cache(maxsize=1)
-def get_engine() -> Engine:
-    return create_engine(settings.database_url, echo=False)
+_engine: AsyncEngine | None = None
 
 
-def reset_engine() -> None:
-    get_engine.cache_clear()
+def get_engine() -> AsyncEngine:
+    global _engine
+    if _engine is None:
+        _engine = create_async_engine(settings.database_url, echo=False)
+    return _engine
 
 
-def init_db() -> None:
-    SQLModel.metadata.create_all(get_engine())
+async def reset_engine() -> None:
+    global _engine
+    if _engine is not None:
+        await _engine.dispose()
+        _engine = None
 
 
-def store_auth_token(token: str) -> None:
-    with Session(get_engine()) as session:
-        for row in session.exec(select(AppInstallation)).all():
-            session.delete(row)
+async def init_db() -> None:
+    async with get_engine().begin() as connection:
+        await connection.run_sync(SQLModel.metadata.create_all)
+
+
+async def store_auth_token(token: str) -> None:
+    async with AsyncSession(get_engine()) as session:
+        for row in (await session.exec(select(AppInstallation))).all():
+            await session.delete(row)
         session.add(AppInstallation(auth_token=token))
-        session.commit()
+        await session.commit()
 
 
-def read_auth_token() -> str | None:
-    with Session(get_engine()) as session:
-        installation = session.exec(select(AppInstallation)).first()
+async def read_auth_token() -> str | None:
+    async with AsyncSession(get_engine()) as session:
+        installation = (await session.exec(select(AppInstallation))).first()
         return installation.auth_token if installation else None
 
 
-def replay_action(idempotency_key: str) -> dict[str, Any] | None:
+async def replay_action(idempotency_key: str) -> dict[str, Any] | None:
     """The response already sent for this key, or None if there is none yet."""
-    with Session(get_engine()) as session:
-        row = session.exec(
-            select(ProcessedAction).where(ProcessedAction.idempotency_key == idempotency_key)
+    async with AsyncSession(get_engine()) as session:
+        row = (
+            await session.exec(
+                select(ProcessedAction).where(ProcessedAction.idempotency_key == idempotency_key)
+            )
         ).first()
         if row is None or row.response is None:
             return None
@@ -70,39 +86,43 @@ def replay_action(idempotency_key: str) -> dict[str, Any] | None:
         return parsed
 
 
-def claim_action(idempotency_key: str) -> bool:
+async def claim_action(idempotency_key: str) -> bool:
     """Reserve this key for the current delivery, False if another one has it."""
-    with Session(get_engine()) as session:
+    async with AsyncSession(get_engine()) as session:
         session.add(ProcessedAction(idempotency_key=idempotency_key))
         try:
-            session.commit()
+            await session.commit()
         except IntegrityError:
-            session.rollback()
+            await session.rollback()
             return False
     return True
 
 
-def record_action_response(idempotency_key: str, response: dict[str, Any]) -> None:
-    with Session(get_engine()) as session:
-        row = session.exec(
-            select(ProcessedAction).where(ProcessedAction.idempotency_key == idempotency_key)
+async def record_action_response(idempotency_key: str, response: dict[str, Any]) -> None:
+    async with AsyncSession(get_engine()) as session:
+        row = (
+            await session.exec(
+                select(ProcessedAction).where(ProcessedAction.idempotency_key == idempotency_key)
+            )
         ).first()
         if row is None:
             row = ProcessedAction(idempotency_key=idempotency_key)
         row.response = json.dumps(response)
         session.add(row)
-        session.commit()
+        await session.commit()
 
 
-def release_action(idempotency_key: str) -> None:
+async def release_action(idempotency_key: str) -> None:
     """Drop an unfinished claim so a later delivery can take it."""
-    with Session(get_engine()) as session:
-        row = session.exec(
-            select(ProcessedAction).where(
-                ProcessedAction.idempotency_key == idempotency_key,
-                ProcessedAction.response == None,  # noqa: E711
+    async with AsyncSession(get_engine()) as session:
+        row = (
+            await session.exec(
+                select(ProcessedAction).where(
+                    ProcessedAction.idempotency_key == idempotency_key,
+                    ProcessedAction.response == None,  # noqa: E711
+                )
             )
         ).first()
         if row is not None:
-            session.delete(row)
-            session.commit()
+            await session.delete(row)
+            await session.commit()

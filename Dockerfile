@@ -1,4 +1,4 @@
-# slim, not alpine: psycopg's prebuilt wheels target manylinux, not musllinux.
+# slim, not alpine: asyncpg's prebuilt wheels target manylinux, not musllinux.
 FROM python:3.12-slim AS builder
 
 WORKDIR /app

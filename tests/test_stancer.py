@@ -4,12 +4,43 @@ import json
 
 import httpx
 import pytest
-import respx
 
 from saleor_app_stancer import stancer
 from saleor_app_stancer.config import settings
 
 API = "https://api.stancer.test/v2"
+
+
+class FakeStancer:
+    """A stand-in for the Stancer API, over httpx's own MockTransport."""
+
+    def __init__(self) -> None:
+        self._routes: dict[tuple[str, str], httpx.Response] = {}
+        self.requests: list[httpx.Request] = []
+
+    def on(self, method: str, path: str, response: httpx.Response) -> None:
+        self._routes[(method, path)] = response
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        try:
+            return self._routes[(request.method, request.url.path)]
+        except KeyError:
+            raise AssertionError(f"Unexpected call: {request.method} {request.url}") from None
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self._handle))
+
+    @property
+    def last_request(self) -> httpx.Request:
+        return self.requests[-1]
+
+
+@pytest.fixture
+def stancer_api(monkeypatch: pytest.MonkeyPatch) -> FakeStancer:
+    fake = FakeStancer()
+    monkeypatch.setattr(stancer, "_client", fake.client)
+    return fake
 
 
 @pytest.fixture(autouse=True)
@@ -24,10 +55,11 @@ def test_amounts_are_sent_in_minor_units() -> None:
     assert stancer.to_minor_units(19.99) == 1999
 
 
-@respx.mock
-async def test_create_payment_intent_posts_the_expected_body() -> None:
-    route = respx.post(f"{API}/payment_intents/").mock(
-        return_value=httpx.Response(200, json={"id": "paym_1", "url": "https://pay.stancer.test/1"})
+async def test_create_payment_intent_posts_the_expected_body(stancer_api: FakeStancer) -> None:
+    stancer_api.on(
+        "POST",
+        "/v2/payment_intents/",
+        httpx.Response(200, json={"id": "paym_1", "url": "https://pay.stancer.test/1"}),
     )
 
     intent = await stancer.create_payment_intent(
@@ -35,7 +67,7 @@ async def test_create_payment_intent_posts_the_expected_body() -> None:
     )
 
     assert intent["id"] == "paym_1"
-    request = route.calls.last.request
+    request = stancer_api.last_request
     assert request.headers["authorization"].startswith("Basic ")
     body = json.loads(request.content)
     assert body == {
@@ -48,33 +80,36 @@ async def test_create_payment_intent_posts_the_expected_body() -> None:
     }
 
 
-@respx.mock
-async def test_an_http_error_becomes_a_stancer_error() -> None:
-    respx.get(f"{API}/payment_intents/paym_1").mock(
-        return_value=httpx.Response(402, json={"error": {"message": "card declined"}})
+async def test_an_http_error_becomes_a_stancer_error(stancer_api: FakeStancer) -> None:
+    stancer_api.on(
+        "GET",
+        "/v2/payment_intents/paym_1",
+        httpx.Response(402, json={"error": {"message": "card declined"}}),
     )
 
     with pytest.raises(stancer.StancerError, match="402"):
         await stancer.get_payment_intent("paym_1")
 
 
-@respx.mock
-async def test_a_partial_refund_sends_the_amount() -> None:
-    route = respx.post(f"{API}/payment_intents/paym_1/refund").mock(
-        return_value=httpx.Response(200, json={"id": "refd_1", "status": "refunded"})
+async def test_a_partial_refund_sends_the_amount(stancer_api: FakeStancer) -> None:
+    stancer_api.on(
+        "POST",
+        "/v2/payment_intents/paym_1/refund",
+        httpx.Response(200, json={"id": "refd_1", "status": "refunded"}),
     )
 
     await stancer.refund_payment_intent("paym_1", 10.0)
 
-    assert json.loads(route.calls.last.request.content) == {"amount": 1000}
+    assert json.loads(stancer_api.last_request.content) == {"amount": 1000}
 
 
-@respx.mock
-async def test_a_full_refund_sends_no_amount() -> None:
-    route = respx.post(f"{API}/payment_intents/paym_1/refund").mock(
-        return_value=httpx.Response(200, json={"id": "refd_1", "status": "refunded"})
+async def test_a_full_refund_sends_no_amount(stancer_api: FakeStancer) -> None:
+    stancer_api.on(
+        "POST",
+        "/v2/payment_intents/paym_1/refund",
+        httpx.Response(200, json={"id": "refd_1", "status": "refunded"}),
     )
 
     await stancer.refund_payment_intent("paym_1")
 
-    assert json.loads(route.calls.last.request.content) == {}
+    assert json.loads(stancer_api.last_request.content) == {}

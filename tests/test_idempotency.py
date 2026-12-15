@@ -103,7 +103,7 @@ async def test_a_failed_delivery_can_be_retried(monkeypatch: pytest.MonkeyPatch)
 
 
 async def test_a_delivery_still_in_flight_is_refused_rather_than_run_twice(spy: StancerSpy) -> None:
-    storage.claim_action("refund-busy")
+    await storage.claim_action("refund-busy")
 
     response = await handlers.handle_transaction_refund_requested(
         session_payload(idempotencyKey="refund-busy")
