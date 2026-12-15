@@ -18,6 +18,7 @@ Response = dict[str, Any]
 
 CONFLICT_MESSAGE = "A delivery for this idempotency key is still in flight"
 NO_INTENT_MESSAGE = "The transaction has no Stancer payment intent"
+PARTIAL_CAPTURE_MESSAGE = "Stancer captures a payment intent in full, not partially"
 UNKNOWN_REFUND_MESSAGE = "Stancer may have processed this refund, check its refunds before refunding again"
 NEVER_PROCESSED_STATUSES = frozenset({status.HTTP_429_TOO_MANY_REQUESTS, status.HTTP_503_SERVICE_UNAVAILABLE})
 
@@ -179,13 +180,20 @@ async def handle_transaction_charge_requested(payload: dict[str, Any]) -> Respon
             async with stancer.connect() as api:
                 intent = await api.payment_intents(payment_intent_id)
                 if intent.status == PaymentIntentStatus.AUTHORIZED:
+                    if amount is not None and stancer.to_minor_units(amount) != intent.amount:
+                        return _response(
+                            "CHARGE_FAILURE",
+                            psp_reference=payment_intent_id,
+                            amount=amount,
+                            message=PARTIAL_CAPTURE_MESSAGE,
+                        )
                     intent = await intent.capture()
         except StancerAPIError as exc:
             return _response(
                 "CHARGE_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc)
             )
         if intent.status == PaymentIntentStatus.CAPTURED:
-            return _response("CHARGE_SUCCESS", psp_reference=payment_intent_id, amount=amount)
+            return _response("CHARGE_SUCCESS", psp_reference=payment_intent_id, amount=intent.amount / 100)
         return _response(
             "CHARGE_FAILURE",
             psp_reference=payment_intent_id,

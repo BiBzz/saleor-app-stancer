@@ -15,6 +15,8 @@ Changed:
 - A payment created without auto capture (`STANCER_CAPTURE=false`, or a
   channel on Saleor's authorization flow) is reported as an authorization,
   so Saleor offers the capture, instead of as a charge.
+- A partial charge request is refused, since Stancer captures an intent in
+  full; it used to capture everything while Saleor recorded the partial amount.
 - A refund whose outcome is unknown (timeout, broken connection, 5xx, or an
   answer that cannot be read) stays pending in Saleor and keeps its
   idempotency key, rather than being reported failed or sent again.

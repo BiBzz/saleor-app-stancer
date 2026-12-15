@@ -132,6 +132,11 @@ authorization, so Saleor offers the capture and sends
 authorization to expire uncaptured. The session reads the flow from the
 intent's own `capture` field, and from the event when Stancer omits it.
 
+Stancer's capture takes no amount and captures the whole intent, so a charge
+request for less than the authorized amount is answered `CHARGE_FAILURE`
+before anything is captured, and a successful charge reports the amount the
+intent holds rather than the one requested.
+
 The response `amount` is optional since Saleor 3.21, and Saleor falls back to
 the requested amount when it is absent. This app sends it when the event
 carried one and omits it otherwise, which is what lets a pre-3.21 style

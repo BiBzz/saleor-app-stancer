@@ -131,6 +131,26 @@ async def test_charge_captures_an_authorized_intent(stancer_api: FakeStancer) ->
     ]
 
 
+async def test_charge_refuses_a_partial_capture(stancer_api: FakeStancer) -> None:
+    stancer_api.intent_status = "authorized"
+    payload = session_payload(action={"actionType": "CHARGE", "amount": 30.0, "currency": "EUR"})
+
+    response = await handlers.handle_transaction_charge_requested(payload)
+
+    assert response["result"] == "CHARGE_FAILURE"
+    assert response["message"] == handlers.PARTIAL_CAPTURE_MESSAGE
+    assert stancer_api.calls == [("GET", "/v2/payment_intents/pi_1")]
+
+
+async def test_charge_reports_the_amount_stancer_captured(stancer_api: FakeStancer) -> None:
+    payload = session_payload(action={"actionType": "CHARGE", "currency": "EUR"})
+
+    response = await handlers.handle_transaction_charge_requested(payload)
+
+    assert response["result"] == "CHARGE_SUCCESS"
+    assert response["amount"] == 42.5
+
+
 async def test_charge_fails_on_an_unfinished_intent(stancer_api: FakeStancer) -> None:
     stancer_api.intent_status = "require_authentication"
 
