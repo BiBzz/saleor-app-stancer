@@ -12,7 +12,9 @@ Changed:
   `https://api.stancer.com`). A deployment that sets it must drop the suffix.
 - Stancer calls are retried on throttling and transient failures, within
   `STANCER_TIMEOUT_SECONDS` overall.
-- `httpx2` is a development dependency only: the app no longer imports it.
+- A refund whose outcome is unknown (timeout, broken connection, 5xx, or an
+  answer that cannot be read) stays pending in Saleor and keeps its
+  idempotency key, rather than being reported failed or sent again.
 - The database layer is now asynchronous: SQLModel's `AsyncSession` over
   `aiosqlite` by default and `asyncpg` for Postgres, so a webhook handler no
   longer blocks the event loop while it reads or writes the replay log.

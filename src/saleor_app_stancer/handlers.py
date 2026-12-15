@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from aiostancer import StancerAPIError
+from aiostancer import StancerAPIError, StancerConfigurationError, StancerTransportError
 from aiostancer.types import Currency, PaymentIntentStatus, RefundStatus
+from fastapi import status
+from httpx2 import ConnectError, ConnectTimeout
 from whenever import Instant
 
 from saleor_app_stancer import stancer, storage
@@ -15,6 +17,8 @@ from saleor_app_stancer.config import settings
 Response = dict[str, Any]
 
 CONFLICT_MESSAGE = "A delivery for this idempotency key is still in flight"
+UNKNOWN_REFUND_MESSAGE = "Stancer may have processed this refund, check its refunds before refunding again"
+NEVER_PROCESSED_STATUSES = frozenset({status.HTTP_429_TOO_MANY_REQUESTS, status.HTTP_503_SERVICE_UNAVAILABLE})
 
 
 def _now_iso() -> str:
@@ -26,8 +30,12 @@ def _action_amount(payload: dict[str, Any]) -> float | None:
     return float(amount) if amount is not None else None
 
 
-def _response(result: str, *, psp_reference: str | None, amount: float | None, **extra: Any) -> Response:
-    response: Response = {"result": result, "time": _now_iso()}
+def _response(
+    result: str | None, *, psp_reference: str | None, amount: float | None, **extra: Any
+) -> Response:
+    response: Response = {"time": _now_iso()}
+    if result:
+        response["result"] = result
     if psp_reference:
         response["pspReference"] = psp_reference
     # Optional since Saleor 3.21: when omitted, Saleor uses the requested amount.
@@ -65,6 +73,17 @@ async def _run_once(
         raise
     await storage.record_action_response(idempotency_key, response)
     return response
+
+
+def _not_processed(exc: Exception) -> bool:
+    """Whether Stancer cannot have acted on the request that raised `exc`."""
+    if isinstance(exc, StancerConfigurationError):
+        return True
+    if isinstance(exc, StancerAPIError):
+        return exc.status_code < status.HTTP_500_INTERNAL_SERVER_ERROR or (
+            exc.status_code in NEVER_PROCESSED_STATUSES
+        )
+    return isinstance(exc, StancerTransportError) and isinstance(exc.__cause__, ConnectError | ConnectTimeout)
 
 
 def _intent_result(status: PaymentIntentStatus) -> str:
@@ -175,7 +194,17 @@ async def handle_transaction_refund_requested(payload: dict[str, Any]) -> Respon
                 refund = await api.payment_intents(payment_intent_id).refund(
                     amount=None if amount is None else stancer.to_minor_units(amount)
                 )
-        except StancerAPIError as exc:
+        except Exception as exc:
+            if not _not_processed(exc):
+                # No result: Saleor keeps the refund pending rather than failed.
+                return _response(
+                    None,
+                    psp_reference=payment_intent_id,
+                    amount=None,
+                    message=f"{UNKNOWN_REFUND_MESSAGE}: {exc!r}",
+                )
+            if not isinstance(exc, StancerAPIError):
+                raise
             return _response(
                 "REFUND_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc)
             )

@@ -41,7 +41,19 @@ processed it (429, 503, connection refused).
 An HTTP error from Stancer (`StancerAPIError` and its subclasses) becomes the
 event's failure result, with aiostancer's message. A transport error or a
 timeout is not caught: the delivery fails, `_run_once` releases the idempotency
-key, and Saleor's own retry runs the action again.
+key, and Saleor's own retry runs the action again. Repeating is harmless for
+those actions: initialize at worst leaves an unpaid intent behind, a charge
+reads the intent before capturing it, and a cancelation deletes it.
+
+A refund is the exception, since a second `POST /refund` refunds a second time.
+When Stancer may have processed it (a timeout or a broken connection once the
+request left, a 5xx other than 503, or an answer aiostancer cannot read), the
+handler keeps the idempotency claim and answers with `pspReference` and no
+`result`: Saleor keeps the refund pending instead of failed, a retried delivery
+replays that answer, and the outcome is checked in Stancer before anyone
+refunds again. Only an answer that proves Stancer did nothing (a 4xx, 429 or
+503) is a `REFUND_FAILURE`, and only a connection that never opened releases
+the key for a retry.
 
 The live API differs from Stancer's OpenAPI document: dates are Unix seconds,
 read as `whenever.Instant`, and `origin` is free text such as `"api"`. The test
@@ -90,7 +102,8 @@ later delivery of the same key. A unique index on the key is what makes the
 claim safe: a second concurrent delivery fails to insert, finds no stored
 response yet, and is answered with a failure result rather than being allowed
 to charge or refund a second time. Work that raises releases the claim, so a
-genuine retry after an outage does run.
+genuine retry after an outage does run; a refund whose outcome is unknown does
+not raise, and keeps its claim (see "Talking to Stancer").
 
 `TransactionProcessSession` carries no key and is deliberately not
 deduplicated: it reads a status, and repeating it is how a pending payment gets

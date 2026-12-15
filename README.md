@@ -107,7 +107,10 @@ Saleor 3.23 attaches an `idempotencyKey` to every charge, refund and
 cancelation request, and repeats the same key when it retries a delivery. This
 app records the response it sent for each key and replays it rather than asking
 Stancer a second time, so a retried refund does not refund twice. A delivery
-whose own work failed releases its key, so the next retry does run.
+whose own work failed releases its key, so the next retry does run. A refund
+Stancer may have made without saying so (timeout, broken connection, 5xx) is
+answered without a result: Saleor shows it pending, and it is checked in the
+Stancer dashboard rather than sent again.
 
 `TRANSACTION_PROCESS_SESSION` carries no such key and is not deduplicated: it
 is a status read, and repeating it is the point.

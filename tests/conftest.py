@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import stamina
 from aiostancer import Stancer
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import status
@@ -32,6 +33,12 @@ async def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIter
     await storage.init_db()
     yield
     await storage.reset_engine()
+
+
+@pytest.fixture(autouse=True)
+def no_retry_backoff() -> Iterator[None]:
+    with stamina.set_testing(True, attempts=1):
+        yield
 
 
 @pytest.fixture
