@@ -92,6 +92,7 @@ Every setting comes from the environment, or from a `.env` file. See
 | `RETURN_URLS` | `{}` | JSON mapping of Saleor channel slug to return URL, used when the storefront sends no `returnUrl` |
 | `DEFAULT_RETURN_URL` | empty | return URL for channels absent from `RETURN_URLS` |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./saleor_app_stancer.db` | holds the install token and the replay log |
+| `POSTGRES_PASSWORD` | none | password of the Postgres started by `docker-compose.yml`, which refuses to start without it |
 
 The app talks to Stancer through [aiostancer](https://aiostancer.businessagile.eu),
 and hands it the key, URL and timeout from the variables above: aiostancer's

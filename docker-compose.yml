@@ -9,9 +9,9 @@ services:
     env_file:
       - .env
     environment:
-      - DATABASE_URL=postgresql+asyncpg://stancer:stancer@app-db/stancer
+      - DATABASE_URL=postgresql+asyncpg://stancer:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@app-db/stancer
     ports:
-      - "8001:8000"
+      - 127.0.0.1:8001:8000
     depends_on:
       - app-db
 
@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
     environment:
       - POSTGRES_USER=stancer
-      - POSTGRES_PASSWORD=stancer
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       - POSTGRES_DB=stancer
     volumes:
       - app-db:/var/lib/postgresql
