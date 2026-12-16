@@ -14,10 +14,9 @@ storefront calls `transactionProcess`, which makes this app read the intent's
 status with a `GET`. Two consequences:
 
 - there is no Stancer signature scheme to implement, only Saleor's;
-- a customer who abandons the hosted page leaves the Saleor transaction in
-  `CHARGE_ACTION_REQUIRED`, and nothing resolves it until `transactionProcess`
-  is called again. A storefront that wants to settle those should call it from
-  a scheduled job, not only on the return trip.
+- a customer who pays and closes the tab leaves the Saleor transaction in
+  `CHARGE_ACTION_REQUIRED` while Stancer has charged them, so the app polls
+  Stancer itself (see "Reconciling abandoned payments").
 
 ## Talking to Stancer
 
@@ -149,6 +148,43 @@ cancelation payload without `action.amount` still be answered correctly.
 `pspReference` is mandatory on a successful response and optional on a failure
 or action required one, so the failure paths omit it rather than sending an
 empty string.
+
+## Reconciling abandoned payments
+
+The app keeps its own list of unsettled intents, the `pending_payment` table,
+filled by `TRANSACTION_INITIALIZE_SESSION` and emptied once Saleor has the
+outcome: by `TRANSACTION_PROCESS_SESSION` on a final status, by a cancelation,
+or by the reconciliation. Saleor offers an app no query for the transactions
+it owns that are still waiting, and Stancer has no list filtered by status, so
+this table is the only cheap way to know what to poll.
+
+`reconcile.run_forever()` runs in the application's lifespan, one asyncio task
+per process. Each run reads every intent older than `RECONCILE_AFTER_SECONDS`
+and maps its status with the same `stancer.intent_result()` the session
+handlers use, so a transaction reads the same whether the customer came back
+or not.
+
+Only a final result is reported. Saleor deduplicates `transactionEventReport`
+on transaction, `pspReference` and type, and answers `alreadyProcessed` for
+the same amount, but it never deduplicates `CHARGE_ACTION_REQUIRED`: reporting
+a still pending intent on every run would pile up events. The amount sent is
+the one Saleor requested at initialize, the same one the process session
+reports, since a different amount for the same type is refused with
+`INCORRECT_DETAILS`. Running two processes therefore only costs duplicate
+calls.
+
+An intent still unpaid after `RECONCILE_CANCEL_AFTER_SECONDS` is canceled in
+Stancer, then reported failed. Without that, the polling would never end, or
+would stop while the hosted page could still take a payment Saleor would never
+hear of.
+
+Turning the paid checkout into an order is Saleor's job, through the channel
+setting `automaticallyCompleteFullyPaidCheckouts`: the app only reports the
+charge, as it does for the customer who comes back.
+
+The mutation needs `HANDLE_PAYMENTS` and the app being the transaction's
+owner, which the install already grants. Its document is validated with the
+subscriptions by `scripts/validate_subscriptions.py`.
 
 ## Keeping up with Saleor
 

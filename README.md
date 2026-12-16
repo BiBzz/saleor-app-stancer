@@ -23,9 +23,32 @@ The card number never reaches this app, nor the storefront.
    status from Stancer and reports it.
 
 Stancer v2 publishes no server to server notification, so step 4 is how the
-result reaches Saleor. A customer who never comes back leaves the transaction
-in `CHARGE_ACTION_REQUIRED`, and `transactionProcess` can be called again later
-to settle it.
+result reaches Saleor when the customer comes back. For one who pays and
+closes the tab, the app polls Stancer itself: see
+[Abandoned payments](#abandoned-payments).
+
+## Abandoned payments
+
+Every payment intent the app creates is remembered until Saleor knows its
+outcome. Every `RECONCILE_INTERVAL_SECONDS`, the app reads from Stancer each
+intent still unsettled `RECONCILE_AFTER_SECONDS` after its creation:
+
+- paid, authorized or failed: the app reports it with `transactionEventReport`
+  (its own token, `HANDLE_PAYMENTS`), and forgets the intent;
+- still awaiting the customer: nothing is reported, and the intent is read
+  again on the next run;
+- still awaiting the customer `RECONCILE_CANCEL_AFTER_SECONDS` after creation:
+  the app cancels it in Stancer, so it can no longer be paid, and reports the
+  failure.
+
+Reporting twice is harmless: Saleor ignores an event it already holds for the
+same transaction, `pspReference` and type, which also covers the customer
+coming back after the poll. A failed run (Stancer or Saleor unreachable) is
+logged and retried on the next one.
+
+For the checkout to become an order without the customer, enable
+**Automatically complete checkouts when fully paid** in the channel's
+settings in the Dashboard (`automaticallyCompleteFullyPaidCheckouts`).
 
 ## Webhooks
 
@@ -94,7 +117,10 @@ Every setting comes from the environment, or from a `.env` file. See
 | `STANCER_TIMEOUT_SECONDS` | `15` | deadline for all Stancer calls of one webhook delivery, retries included; keep it under the 18 s Saleor waits for a synchronous webhook |
 | `RETURN_URLS` | `{}` | JSON mapping of Saleor channel slug to return URL, used when the storefront sends no `returnUrl` |
 | `DEFAULT_RETURN_URL` | empty | return URL for channels absent from `RETURN_URLS` |
-| `DATABASE_URL` | `sqlite+aiosqlite:///./saleor_app_stancer.db` | holds the install token and the replay log |
+| `RECONCILE_INTERVAL_SECONDS` | `300` | time between two polls of the unsettled payments |
+| `RECONCILE_AFTER_SECONDS` | `900` | age from which an unsettled payment is polled, which leaves the customer time to come back |
+| `RECONCILE_CANCEL_AFTER_SECONDS` | `86400` | age from which a payment still awaiting the customer is canceled in Stancer and reported failed |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./saleor_app_stancer.db` | holds the install token, the replay log and the unsettled payments |
 | `POSTGRES_PASSWORD` | none | password of the Postgres started by `docker-compose.yml`, which refuses to start without it |
 
 The app talks to Stancer through [aiostancer](https://aiostancer.businessagile.eu),
@@ -167,6 +193,12 @@ created, read back as `CHARGE_ACTION_REQUIRED`, canceled, and read back as
 trip. The amount unit is treated as minor units
 (centimes), matching the `amount: 50` example in Stancer's OpenAPI v2 spec,
 and that is the first thing to confirm on a real test payment.
+
+The `transactionEventReport` mutation the reconciliation sends validates
+against Saleor **3.23.49**'s schema (`scripts/validate_subscriptions.py`), and
+a live 3.23.49 answers it with a `HANDLE_PAYMENTS` permission error for a
+token without that permission. Not yet exercised: a reconciliation against a
+real Stancer test payment and a transaction owned by an installed app.
 
 ## Licence
 

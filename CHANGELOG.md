@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Added:
+
+- A payment the customer never came back from is settled anyway. The app
+  remembers every intent it creates, polls Stancer for those still unsettled
+  after `RECONCILE_AFTER_SECONDS`, and reports the outcome to Saleor with
+  `transactionEventReport`. An intent still unpaid after
+  `RECONCILE_CANCEL_AFTER_SECONDS` is canceled in Stancer and reported failed.
+
 Changed:
 
 - The Stancer client is [aiostancer](https://aiostancer.businessagile.eu)

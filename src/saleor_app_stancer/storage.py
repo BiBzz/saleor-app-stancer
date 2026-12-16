@@ -1,4 +1,4 @@
-"""Persistence: the Saleor install token, and the replay log for requested actions."""
+"""Persistence: the Saleor install token, the replay log for requested actions, and unsettled payments."""
 
 from __future__ import annotations
 
@@ -29,6 +29,19 @@ class ProcessedAction(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     idempotency_key: str = Field(unique=True, index=True)
     response: str | None = Field(default=None)
+    created_at: Instant = Field(default_factory=Instant.now, sa_type=InstantType)
+
+
+class PendingPayment(SQLModel, table=True):
+    """A payment intent whose outcome Saleor has not been told yet."""
+
+    __tablename__ = "pending_payment"
+
+    id: int | None = Field(default=None, primary_key=True)
+    payment_intent_id: str = Field(unique=True, index=True)
+    transaction_id: str
+    amount: float
+    auto_capture: bool
     created_at: Instant = Field(default_factory=Instant.now, sa_type=InstantType)
 
 
@@ -122,3 +135,29 @@ async def release_action(idempotency_key: str) -> None:
         if row is not None:
             await session.delete(row)
             await session.commit()
+
+
+async def track_payment(payment: PendingPayment) -> None:
+    async with AsyncSession(get_engine()) as session:
+        session.add(payment)
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+
+
+async def pending_payments(created_before: Instant) -> list[PendingPayment]:
+    async with AsyncSession(get_engine()) as session:
+        rows = await session.exec(select(PendingPayment).where(PendingPayment.created_at <= created_before))
+        return list(rows.all())
+
+
+async def forget_payment(payment_intent_id: str) -> None:
+    async with AsyncSession(get_engine()) as session:
+        for row in (
+            await session.exec(
+                select(PendingPayment).where(PendingPayment.payment_intent_id == payment_intent_id)
+            )
+        ).all():
+            await session.delete(row)
+        await session.commit()

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     return_urls: dict[str, str] = {}
     default_return_url: str = ""
 
+    # Stancer sends no webhook: payments the customer never came back from are polled.
+    reconcile_interval_seconds: float = 300.0
+    reconcile_after_seconds: float = 900.0
+    reconcile_cancel_after_seconds: float = 86400.0
+
     database_url: str = "sqlite+aiosqlite:///./saleor_app_stancer.db"
 
     @field_validator("saleor_api_url")

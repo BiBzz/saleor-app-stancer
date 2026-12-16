@@ -26,6 +26,18 @@ FAILED_REFUND_STATUSES = frozenset(
 )
 
 
+def intent_result(status: PaymentIntentStatus, *, auto_capture: bool) -> str:
+    """The Saleor result a payment intent in this status stands for."""
+    flow = "CHARGE" if auto_capture else "AUTHORIZATION"
+    if status == PaymentIntentStatus.AUTHORIZED:
+        return f"{flow}_SUCCESS"
+    if status in SUCCESSFUL_INTENT_STATUSES:
+        return "CHARGE_SUCCESS"
+    if status in PENDING_INTENT_STATUSES:
+        return f"{flow}_ACTION_REQUIRED"
+    return f"{flow}_FAILURE"
+
+
 def to_minor_units(amount: float) -> int:
     return round(float(amount) * 100)
 

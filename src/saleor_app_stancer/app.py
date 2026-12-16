@@ -1,17 +1,18 @@
-"""HTTP surface: manifest, install handshake and the webhook endpoint."""
+"""HTTP surface: manifest, install handshake and the webhook endpoint, plus the reconciliation loop."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
 from httpx2 import AsyncClient, HTTPError
 from jwt import PyJWTError
 
-from saleor_app_stancer import storage
+from saleor_app_stancer import reconcile, storage
 from saleor_app_stancer.config import settings
 from saleor_app_stancer.handlers import SYNC_HANDLERS
 from saleor_app_stancer.manifest import REGISTER_PATH, WEBHOOKS_PATH, build_manifest
@@ -23,7 +24,11 @@ logger = logging.getLogger("saleor_app_stancer")
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await storage.init_db()
+    reconciliation = asyncio.create_task(reconcile.run_forever())
     yield
+    reconciliation.cancel()
+    with suppress(asyncio.CancelledError):
+        await reconciliation
 
 
 app = FastAPI(

@@ -95,17 +95,6 @@ def _auto_capture(payload: dict[str, Any]) -> bool:
     return settings.stancer_capture and (payload.get("action") or {}).get("actionType") != "AUTHORIZATION"
 
 
-def _intent_result(status: PaymentIntentStatus, *, auto_capture: bool) -> str:
-    flow = "CHARGE" if auto_capture else "AUTHORIZATION"
-    if status == PaymentIntentStatus.AUTHORIZED:
-        return f"{flow}_SUCCESS"
-    if status in stancer.SUCCESSFUL_INTENT_STATUSES:
-        return "CHARGE_SUCCESS"
-    if status in stancer.PENDING_INTENT_STATUSES:
-        return f"{flow}_ACTION_REQUIRED"
-    return f"{flow}_FAILURE"
-
-
 def _refund_result(status: RefundStatus) -> str:
     return "REFUND_FAILURE" if status in stancer.FAILED_REFUND_STATUSES else "REFUND_SUCCESS"
 
@@ -139,6 +128,14 @@ async def handle_transaction_initialize_session(payload: dict[str, Any]) -> Resp
                 )
         except StancerAPIError as exc:
             return _response("CHARGE_FAILURE", psp_reference=None, amount=amount, message=str(exc))
+        await storage.track_payment(
+            storage.PendingPayment(
+                payment_intent_id=intent.id,
+                transaction_id=(payload.get("transaction") or {}).get("id") or "",
+                amount=amount or 0,
+                auto_capture=auto_capture,
+            )
+        )
         return _response(
             "CHARGE_ACTION_REQUIRED" if auto_capture else "AUTHORIZATION_ACTION_REQUIRED",
             psp_reference=intent.id,
@@ -165,7 +162,9 @@ async def handle_transaction_process_session(payload: dict[str, Any]) -> Respons
         return _response("CHARGE_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc))
 
     auto_capture = _auto_capture(payload) if intent.auto_capture is None else intent.auto_capture
-    result = _intent_result(intent.status, auto_capture=auto_capture)
+    result = stancer.intent_result(intent.status, auto_capture=auto_capture)
+    if not result.endswith("_ACTION_REQUIRED"):
+        await storage.forget_payment(payment_intent_id)
     if result.endswith("_SUCCESS"):
         return _response(result, psp_reference=payment_intent_id, amount=amount)
     return _response(
@@ -260,6 +259,7 @@ async def handle_transaction_cancelation_requested(payload: dict[str, Any]) -> R
             return _response(
                 "CANCEL_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc)
             )
+        await storage.forget_payment(payment_intent_id)
         return _response("CANCEL_SUCCESS", psp_reference=payment_intent_id, amount=amount)
 
     return await _run_once(
