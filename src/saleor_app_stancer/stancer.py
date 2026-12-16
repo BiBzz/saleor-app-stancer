@@ -18,24 +18,30 @@ PENDING_INTENT_STATUSES = frozenset(
         PaymentIntentStatus.REQUIRE_AUTHORIZATION,
     }
 )
-SUCCESSFUL_INTENT_STATUSES = frozenset(
-    {PaymentIntentStatus.AUTHORIZED, PaymentIntentStatus.PROCESSING, PaymentIntentStatus.CAPTURED}
-)
 FAILED_REFUND_STATUSES = frozenset(
     {RefundStatus.NOT_HONORED, RefundStatus.PAYMENT_CANCELED, RefundStatus.FAILED}
 )
+# Saleor results that a later read of the intent can still change.
+UNSETTLED_RESULT_SUFFIXES = ("_ACTION_REQUIRED", "_REQUEST")
 
 
 def intent_result(status: PaymentIntentStatus, *, auto_capture: bool) -> str:
     """The Saleor result a payment intent in this status stands for."""
     flow = "CHARGE" if auto_capture else "AUTHORIZATION"
-    if status == PaymentIntentStatus.AUTHORIZED:
-        return f"{flow}_SUCCESS"
-    if status in SUCCESSFUL_INTENT_STATUSES:
+    if status == PaymentIntentStatus.CAPTURED:
         return "CHARGE_SUCCESS"
+    # Stancer captures an authorized intent only when asked, even one created with capture=true.
+    if status == PaymentIntentStatus.AUTHORIZED:
+        return "AUTHORIZATION_SUCCESS"
+    if status == PaymentIntentStatus.PROCESSING:
+        return "CHARGE_REQUEST"
     if status in PENDING_INTENT_STATUSES:
         return f"{flow}_ACTION_REQUIRED"
     return f"{flow}_FAILURE"
+
+
+def is_settled(result: str) -> bool:
+    return not result.endswith(UNSETTLED_RESULT_SUFFIXES)
 
 
 def to_minor_units(amount: float) -> int:

@@ -6,7 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from aiostancer import StancerAPIError, StancerConfigurationError, StancerTransportError
+from aiostancer import StancerAPIError, StancerConfigurationError, StancerError, StancerTransportError
 from aiostancer.types import Currency, PaymentIntentStatus, RefundStatus
 from fastapi import status
 from httpx2 import ConnectError, ConnectTimeout
@@ -95,6 +95,29 @@ def _auto_capture(payload: dict[str, Any]) -> bool:
     return settings.stancer_capture and (payload.get("action") or {}).get("actionType") != "AUTHORIZATION"
 
 
+async def _track(
+    payment_intent_id: str, payload: dict[str, Any], amount: float | None, *, auto_capture: bool
+) -> None:
+    """Hand the intent to the reconciliation, which needs a transaction and an amount to report it."""
+    transaction_id = (payload.get("transaction") or {}).get("id")
+    if not transaction_id or not amount:
+        logger.warning(
+            "Not tracking Stancer payment intent %s: transaction %r, amount %r",
+            payment_intent_id,
+            transaction_id,
+            amount,
+        )
+        return
+    await storage.track_payment(
+        storage.PendingPayment(
+            payment_intent_id=payment_intent_id,
+            transaction_id=transaction_id,
+            amount=amount,
+            auto_capture=auto_capture,
+        )
+    )
+
+
 def _refund_result(status: RefundStatus) -> str:
     return "REFUND_FAILURE" if status in stancer.FAILED_REFUND_STATUSES else "REFUND_SUCCESS"
 
@@ -128,14 +151,7 @@ async def handle_transaction_initialize_session(payload: dict[str, Any]) -> Resp
                 )
         except StancerAPIError as exc:
             return _response("CHARGE_FAILURE", psp_reference=None, amount=amount, message=str(exc))
-        await storage.track_payment(
-            storage.PendingPayment(
-                payment_intent_id=intent.id,
-                transaction_id=(payload.get("transaction") or {}).get("id") or "",
-                amount=amount or 0,
-                auto_capture=auto_capture,
-            )
-        )
+        await _track(intent.id, payload, amount, auto_capture=auto_capture)
         return _response(
             "CHARGE_ACTION_REQUIRED" if auto_capture else "AUTHORIZATION_ACTION_REQUIRED",
             psp_reference=intent.id,
@@ -158,13 +174,16 @@ async def handle_transaction_process_session(payload: dict[str, Any]) -> Respons
     try:
         async with stancer.connect() as api:
             intent = await api.payment_intents(payment_intent_id)
-    except StancerAPIError as exc:
-        return _response("CHARGE_FAILURE", psp_reference=payment_intent_id, amount=amount, message=str(exc))
+    except (StancerError, TimeoutError) as exc:
+        # Not a final result: the customer may have paid, and the reconciliation reads the intent again.
+        flow = "CHARGE" if _auto_capture(payload) else "AUTHORIZATION"
+        return _response(
+            f"{flow}_ACTION_REQUIRED", psp_reference=payment_intent_id, amount=amount, message=repr(exc)
+        )
 
+    # The row stays: the reconciliation reports the final result again, in case this answer is lost.
     auto_capture = _auto_capture(payload) if intent.auto_capture is None else intent.auto_capture
     result = stancer.intent_result(intent.status, auto_capture=auto_capture)
-    if not result.endswith("_ACTION_REQUIRED"):
-        await storage.forget_payment(payment_intent_id)
     if result.endswith("_SUCCESS"):
         return _response(result, psp_reference=payment_intent_id, amount=amount)
     return _response(
@@ -200,6 +219,15 @@ async def handle_transaction_charge_requested(payload: dict[str, Any]) -> Respon
             )
         if intent.status == PaymentIntentStatus.CAPTURED:
             return _response("CHARGE_SUCCESS", psp_reference=payment_intent_id, amount=intent.amount / 100)
+        if intent.status == PaymentIntentStatus.PROCESSING:
+            # No result: Saleor keeps the charge pending until the reconciliation reports the capture.
+            await _track(payment_intent_id, payload, intent.amount / 100, auto_capture=True)
+            return _response(
+                None,
+                psp_reference=payment_intent_id,
+                amount=None,
+                message=f"Stancer payment intent status: {intent.status}",
+            )
         return _response(
             "CHARGE_FAILURE",
             psp_reference=payment_intent_id,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Any
@@ -12,6 +13,8 @@ from httpx2 import AsyncClient, MockTransport, Request, Response
 from whenever import Instant, TimeDelta
 
 from saleor_app_stancer import handlers, reconcile, storage
+from saleor_app_stancer.app import app, lifespan
+from saleor_app_stancer.config import settings
 from tests.conftest import FakeStancer
 from tests.test_handlers import session_payload
 
@@ -23,11 +26,19 @@ class FakeSaleor:
 
     def __init__(self) -> None:
         self.errors: list[dict[str, Any]] = []
+        self.already_processed = False
+        self.denied = False
         self.requests: list[Request] = []
 
     def _handle(self, request: Request) -> Response:
         self.requests.append(request)
-        report = {"alreadyProcessed": False, "errors": self.errors}
+        if self.denied:
+            body = {
+                "data": {"transactionEventReport": None},
+                "errors": [{"message": "You need one of the following permissions: HANDLE_PAYMENTS"}],
+            }
+            return Response(status.HTTP_200_OK, json=body)
+        report = {"alreadyProcessed": self.already_processed, "errors": self.errors}
         return Response(status.HTTP_200_OK, json={"data": {"transactionEventReport": report}})
 
     @property
@@ -77,6 +88,7 @@ async def test_initialize_tracks_the_new_intent(stancer_api: FakeStancer) -> Non
     [
         ("captured", True, "CHARGE_SUCCESS"),
         ("authorized", False, "AUTHORIZATION_SUCCESS"),
+        ("authorized", True, "AUTHORIZATION_SUCCESS"),
         ("unpaid", True, "CHARGE_FAILURE"),
     ],
 )
@@ -138,14 +150,76 @@ async def test_an_abandoned_intent_is_canceled_then_reported_failed(
     assert await tracked() == []
 
 
-async def test_a_refused_report_is_retried_on_the_next_run(
+async def test_a_refused_report_is_retried_later_and_later_then_dropped(
+    stancer_api: FakeStancer, saleor: FakeSaleor, http: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "reconcile_max_refusals", 3)
+    saleor.errors = [{"field": "amount", "code": "INCORRECT_DETAILS", "message": "Amount differs"}]
+    await track(TimeDelta(hours=1))
+
+    await reconcile.reconcile_payments(http, NOW)
+    await reconcile.reconcile_payments(http, NOW + TimeDelta(minutes=9))
+    assert len(saleor.requests) == 1
+    [payment] = await storage.pending_payments(created_before=NOW)
+    assert (payment.refusals, payment.retry_at) == (1, NOW + TimeDelta(minutes=10))
+
+    await reconcile.reconcile_payments(http, NOW + TimeDelta(minutes=10))
+    assert len(saleor.requests) == 2
+    assert await tracked() == ["pi_1"]
+
+    await reconcile.reconcile_payments(http, NOW + TimeDelta(minutes=30))
+    assert len(saleor.requests) == 3
+    assert await tracked() == []
+
+
+async def test_a_report_saleor_already_has_is_forgotten(
     stancer_api: FakeStancer, saleor: FakeSaleor, http: AsyncClient
 ) -> None:
-    saleor.errors = [{"field": "id", "code": "NOT_FOUND", "message": "Couldn't resolve id"}]
+    saleor.already_processed = True
     await track(TimeDelta(hours=1))
 
     await reconcile.reconcile_payments(http, NOW)
 
+    assert len(saleor.requests) == 1
+    assert await tracked() == []
+
+
+async def test_a_denied_report_is_retried_on_every_run(
+    stancer_api: FakeStancer, saleor: FakeSaleor, http: AsyncClient
+) -> None:
+    saleor.denied = True
+    await track(TimeDelta(hours=1))
+
+    await reconcile.reconcile_payments(http, NOW)
+    await reconcile.reconcile_payments(http, NOW)
+
+    assert len(saleor.requests) == 2
+    [payment] = await storage.pending_payments(created_before=NOW)
+    assert (payment.refusals, payment.retry_at) == (0, None)
+
+
+async def test_an_intent_stancer_does_not_know_is_forgotten(
+    stancer_api: FakeStancer, saleor: FakeSaleor, http: AsyncClient
+) -> None:
+    stancer_api.errors[("GET", "/v2/payment_intents/pi_1")] = Response(status.HTTP_404_NOT_FOUND, json={})
+    await track(TimeDelta(hours=1))
+
+    await reconcile.reconcile_payments(http, NOW)
+
+    assert saleor.requests == []
+    assert await tracked() == []
+
+
+async def test_a_capture_under_way_is_neither_reported_nor_canceled(
+    stancer_api: FakeStancer, saleor: FakeSaleor, http: AsyncClient
+) -> None:
+    stancer_api.intent_status = "processing"
+    await track(TimeDelta(hours=48))
+
+    await reconcile.reconcile_payments(http, NOW)
+
+    assert stancer_api.calls == [("GET", "/v2/payment_intents/pi_1")]
+    assert saleor.requests == []
     assert await tracked() == ["pi_1"]
 
 
@@ -175,16 +249,50 @@ async def test_nothing_is_reported_before_the_app_is_installed(
     assert saleor.requests == []
 
 
-@pytest.mark.parametrize(("intent_status", "kept"), [("captured", []), ("require_payment_method", ["pi_1"])])
-async def test_the_customer_return_settles_the_intent_first(
-    stancer_api: FakeStancer, intent_status: str, kept: list[str]
+@pytest.mark.parametrize("intent_status", ["captured", "require_payment_method"])
+async def test_the_customer_return_leaves_the_intent_to_the_reconciliation(
+    stancer_api: FakeStancer, intent_status: str
 ) -> None:
     stancer_api.intent_status = intent_status
     await track(TimeDelta(hours=1))
 
     await handlers.handle_transaction_process_session(session_payload())
 
-    assert await tracked() == kept
+    assert await tracked() == ["pi_1"]
+
+
+async def test_initialize_does_not_track_an_intent_without_a_transaction(stancer_api: FakeStancer) -> None:
+    await handlers.handle_transaction_initialize_session(session_payload(transaction={"id": None}))
+
+    assert await storage.pending_payments(created_before=Instant.now()) == []
+
+
+async def test_initialize_does_not_track_an_intent_without_an_amount(stancer_api: FakeStancer) -> None:
+    await handlers.handle_transaction_initialize_session(
+        session_payload(action={"actionType": "CHARGE", "currency": "EUR"})
+    )
+
+    assert await storage.pending_payments(created_before=Instant.now()) == []
+
+
+async def test_a_capture_stancer_has_not_executed_yet_stays_pending(
+    stancer_api: FakeStancer, saleor: FakeSaleor, http: AsyncClient
+) -> None:
+    stancer_api.intent_status = "authorized"
+    stancer_api.capture_status = "processing"
+
+    response = await handlers.handle_transaction_charge_requested(session_payload())
+
+    assert "result" not in response
+    assert response["pspReference"] == "pi_1"
+    [payment] = await storage.pending_payments(created_before=Instant.now())
+    assert (payment.transaction_id, payment.amount) == ("VHJhbnM6MQ==", 42.5)
+
+    stancer_api.intent_status = "captured"
+    await reconcile.reconcile_payments(http, Instant.now() + TimeDelta(hours=1))
+
+    assert [report["type"] for report in saleor.reports] == ["CHARGE_SUCCESS"]
+    assert await tracked() == []
 
 
 async def test_a_canceled_intent_is_no_longer_tracked(stancer_api: FakeStancer) -> None:
@@ -193,3 +301,44 @@ async def test_a_canceled_intent_is_no_longer_tracked(stancer_api: FakeStancer) 
     await handlers.handle_transaction_cancelation_requested(session_payload())
 
     assert await tracked() == []
+
+
+async def test_the_loop_outlives_a_failed_run_until_canceled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "reconcile_interval_seconds", 0)
+    runs: list[Instant] = []
+    second_run = asyncio.Event()
+
+    async def flaky(_http: AsyncClient, now: Instant) -> None:
+        runs.append(now)
+        if len(runs) == 1:
+            raise RuntimeError("Saleor is down")
+        second_run.set()
+
+    monkeypatch.setattr(reconcile, "reconcile_payments", flaky)
+    loop = asyncio.create_task(reconcile.run_forever())
+
+    await asyncio.wait_for(second_run.wait(), timeout=5)
+    loop.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await loop
+    assert len(runs) >= 2
+
+
+async def test_the_app_stops_the_loop_on_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def run_forever() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(reconcile, "run_forever", run_forever)
+
+    async with lifespan(app):
+        await asyncio.wait_for(started.wait(), timeout=5)
+
+    assert stopped.is_set()

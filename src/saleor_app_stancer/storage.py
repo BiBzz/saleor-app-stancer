@@ -43,6 +43,8 @@ class PendingPayment(SQLModel, table=True):
     amount: float
     auto_capture: bool
     created_at: Instant = Field(default_factory=Instant.now, sa_type=InstantType)
+    refusals: int = 0
+    retry_at: Instant | None = Field(default=None, sa_type=InstantType)
 
 
 _engine: AsyncEngine | None = None
@@ -144,6 +146,12 @@ async def track_payment(payment: PendingPayment) -> None:
             await session.commit()
         except IntegrityError:
             await session.rollback()
+
+
+async def save_payment(payment: PendingPayment) -> None:
+    async with AsyncSession(get_engine()) as session:
+        session.add(payment)
+        await session.commit()
 
 
 async def pending_payments(created_before: Instant) -> list[PendingPayment]:

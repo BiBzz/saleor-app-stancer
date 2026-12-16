@@ -115,17 +115,34 @@ settled.
 ## Mapping Stancer statuses to Saleor results
 
 Saleor 3.23 validates a synchronous response against a strict schema, and the
-allowed `result` values differ per event. The session events accept
-`CHARGE_SUCCESS`, `CHARGE_ACTION_REQUIRED` and `CHARGE_FAILURE` (among the
-authorization variants), while the requested action events accept only the
+allowed `result` values differ per event. The session events accept the
+`_SUCCESS`, `_REQUEST`, `_ACTION_REQUIRED` and `_FAILURE` values of the charge
+and the authorization, while the requested action events accept only the
 success or failure value for their own action.
+
+For `transactionProcess`, Saleor treats every value except `_ACTION_REQUIRED`
+as final: it stops calling the app for that transaction. So when Stancer
+cannot be read (API error, timeout, connection failure), the process session
+answers `CHARGE_ACTION_REQUIRED` (or `AUTHORIZATION_ACTION_REQUIRED`), the
+storefront may ask again, and the reconciliation keeps the intent.
 
 | Stancer intent status | Session result | Charge requested result |
 | --- | --- | --- |
-| `captured`, `processing` | `CHARGE_SUCCESS` | `CHARGE_SUCCESS` |
-| `authorized` | `CHARGE_SUCCESS`, or `AUTHORIZATION_SUCCESS` without auto capture | `CHARGE_SUCCESS` after capture |
+| `captured` | `CHARGE_SUCCESS` | `CHARGE_SUCCESS` |
+| `processing` | `CHARGE_REQUEST` | no result: the charge stays pending, and the reconciliation reports it |
+| `authorized` | `AUTHORIZATION_SUCCESS` | `CHARGE_SUCCESS` after capture |
 | `require_payment_method`, `require_authentication`, `require_authorization` | `CHARGE_ACTION_REQUIRED` or `AUTHORIZATION_ACTION_REQUIRED` | `CHARGE_FAILURE`, no third value is allowed |
 | `canceled`, `unpaid` | `CHARGE_FAILURE` or `AUTHORIZATION_FAILURE` | `CHARGE_FAILURE` |
+
+Stancer documents `authorized` as funds reserved but not captured: an intent
+created with `capture=true` stays there when the payment flow is interrupted
+after 3-D Secure, and must then be captured by hand (User Area) or by
+`TRANSACTION_CHARGE_REQUESTED`. It is therefore reported as an authorization
+in both flows. `processing` follows a capture request (`to_capture`, then
+`capture_sent`, which Stancer executes within the day) and is reported as a
+pending charge, `CHARGE_REQUEST`. Saleor counts a pending charge towards a
+fully paid checkout, so the order is still created, and the reconciliation
+reports `CHARGE_SUCCESS` once Stancer reads `captured`.
 
 The intent is created with Stancer's `capture` (`auto_capture` in aiostancer)
 set only when `STANCER_CAPTURE` is true and Saleor's `actionType` is not
@@ -152,9 +169,12 @@ empty string.
 ## Reconciling abandoned payments
 
 The app keeps its own list of unsettled intents, the `pending_payment` table,
-filled by `TRANSACTION_INITIALIZE_SESSION` and emptied once Saleor has the
-outcome: by `TRANSACTION_PROCESS_SESSION` on a final status, by a cancelation,
-or by the reconciliation. Saleor offers an app no query for the transactions
+filled by `TRANSACTION_INITIALIZE_SESSION` and emptied by a cancelation or by
+the reconciliation. `TRANSACTION_PROCESS_SESSION` leaves the row: if Saleor
+never receives its answer (timeout, network cut, restart), the reconciliation
+still reports the outcome, and Saleor answers `alreadyProcessed` when it did.
+A row is never stored without a transaction ID and an amount, which the report
+needs. Saleor offers an app no query for the transactions
 it owns that are still waiting, and Stancer has no list filtered by status, so
 this table is the only cheap way to know what to poll.
 
@@ -173,10 +193,20 @@ reports, since a different amount for the same type is refused with
 `INCORRECT_DETAILS`. Running two processes therefore only costs duplicate
 calls.
 
+A row Stancer answers with a 404 is dropped with a warning: it is typically an
+intent created with the test key, read after the switch to the live one. A
+report Saleor refuses in `transactionEventReport.errors` makes Saleor record a
+failed event on the transaction, so the row is retried after
+`RECONCILE_INTERVAL_SECONDS` times 2 to the power of its refusals, then dropped
+with an error log after `RECONCILE_MAX_REFUSALS`. A top-level GraphQL error
+(missing permission, for instance) records nothing and is retried on every
+run.
+
 An intent still unpaid after `RECONCILE_CANCEL_AFTER_SECONDS` is canceled in
 Stancer, then reported failed. Without that, the polling would never end, or
 would stop while the hosted page could still take a payment Saleor would never
-hear of.
+hear of. An intent whose capture is under way (`processing`) is neither
+reported nor canceled, and is read again until it is captured.
 
 Turning the paid checkout into an order is Saleor's job, through the channel
 setting `automaticallyCompleteFullyPaidCheckouts`: the app only reports the

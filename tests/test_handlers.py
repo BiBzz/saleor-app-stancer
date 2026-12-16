@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from httpx2 import Response
+from httpx2 import ConnectError, ReadTimeout, Response
 
 from saleor_app_stancer import handlers
 from saleor_app_stancer.config import settings
@@ -82,7 +82,8 @@ async def test_initialize_reports_a_stancer_error_without_a_psp_reference(
     ("status", "result"),
     [
         ("captured", "CHARGE_SUCCESS"),
-        ("authorized", "CHARGE_SUCCESS"),
+        ("authorized", "AUTHORIZATION_SUCCESS"),
+        ("processing", "CHARGE_REQUEST"),
         ("require_authentication", "CHARGE_ACTION_REQUIRED"),
         ("require_payment_method", "CHARGE_ACTION_REQUIRED"),
         ("unpaid", "CHARGE_FAILURE"),
@@ -102,6 +103,7 @@ async def test_process_maps_every_intent_status(stancer_api: FakeStancer, status
     ("status", "result"),
     [
         ("authorized", "AUTHORIZATION_SUCCESS"),
+        ("processing", "CHARGE_REQUEST"),
         ("captured", "CHARGE_SUCCESS"),
         ("require_authentication", "AUTHORIZATION_ACTION_REQUIRED"),
         ("canceled", "AUTHORIZATION_FAILURE"),
@@ -116,6 +118,26 @@ async def test_process_reports_an_authorization_when_the_intent_is_not_auto_capt
     response = await handlers.handle_transaction_process_session(session_payload())
 
     assert response["result"] == result
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        Response(status.HTTP_500_INTERNAL_SERVER_ERROR, json={}),
+        Response(status.HTTP_404_NOT_FOUND, json={}),
+        ConnectError("connection refused"),
+        ReadTimeout("no answer"),
+    ],
+)
+async def test_process_answers_a_stancer_error_with_a_result_saleor_asks_again_for(
+    stancer_api: FakeStancer, error: Response | Exception
+) -> None:
+    stancer_api.errors[("GET", "/v2/payment_intents/pi_1")] = error
+
+    response = await handlers.handle_transaction_process_session(session_payload())
+
+    assert response["result"] == "CHARGE_ACTION_REQUIRED"
+    assert response["pspReference"] == "pi_1"
 
 
 @pytest.mark.parametrize(("action_type", "capture_setting"), [("AUTHORIZATION", True), ("CHARGE", False)])

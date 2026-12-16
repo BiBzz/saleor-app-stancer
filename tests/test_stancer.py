@@ -90,7 +90,7 @@ async def test_an_http_error_becomes_a_failure_result(stancer_api: FakeStancer) 
         status.HTTP_402_PAYMENT_REQUIRED, json={"error": {"message": "card declined"}}
     )
 
-    response = await handlers.handle_transaction_process_session(session_payload())
+    response = await handlers.handle_transaction_charge_requested(session_payload())
 
     assert response["result"] == "CHARGE_FAILURE"
     assert response["pspReference"] == "pi_1"

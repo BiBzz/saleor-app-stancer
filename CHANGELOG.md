@@ -9,9 +9,23 @@ Added:
   after `RECONCILE_AFTER_SECONDS`, and reports the outcome to Saleor with
   `transactionEventReport`. An intent still unpaid after
   `RECONCILE_CANCEL_AFTER_SECONDS` is canceled in Stancer and reported failed.
+  An intent Stancer does not know (404) is dropped, and a report Saleor
+  refuses is retried after a doubling delay, at most `RECONCILE_MAX_REFUSALS`
+  times.
 
 Changed:
 
+- When Stancer cannot be read, `TRANSACTION_PROCESS_SESSION` answers
+  `CHARGE_ACTION_REQUIRED` (or `AUTHORIZATION_ACTION_REQUIRED`) instead of the
+  final `CHARGE_FAILURE`, so a payment Stancer took is not marked failed for
+  good. Transport errors and timeouts are caught too.
+- An `authorized` intent is reported as `AUTHORIZATION_SUCCESS` even with auto
+  capture, since Stancer only captures it on request, and a `processing` one
+  as `CHARGE_REQUEST` instead of `CHARGE_SUCCESS`.
+- A charge request whose capture Stancer has not executed yet (`processing`)
+  is answered without a result, so Saleor keeps the charge pending, and the
+  reconciliation reports `CHARGE_SUCCESS` once the intent is captured. It was
+  answered `CHARGE_FAILURE`.
 - The Stancer client is [aiostancer](https://aiostancer.businessagile.eu)
   `0.1.0` instead of a hand written one. The app still passes the key, URL and
   timeout from its own settings, and Saleor sees the same results; the

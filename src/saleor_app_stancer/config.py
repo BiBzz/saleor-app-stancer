@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     reconcile_interval_seconds: float = 300.0
     reconcile_after_seconds: float = 900.0
     reconcile_cancel_after_seconds: float = 86400.0
+    # A report Saleor refuses is retried with a doubling delay, then dropped.
+    reconcile_max_refusals: int = 6
 
     database_url: str = "sqlite+aiosqlite:///./saleor_app_stancer.db"
 

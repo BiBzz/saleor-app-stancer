@@ -33,18 +33,24 @@ Every payment intent the app creates is remembered until Saleor knows its
 outcome. Every `RECONCILE_INTERVAL_SECONDS`, the app reads from Stancer each
 intent still unsettled `RECONCILE_AFTER_SECONDS` after its creation:
 
-- paid, authorized or failed: the app reports it with `transactionEventReport`
-  (its own token, `HANDLE_PAYMENTS`), and forgets the intent;
-- still awaiting the customer: nothing is reported, and the intent is read
-  again on the next run;
+- captured, authorized or failed: the app reports it with
+  `transactionEventReport` (its own token, `HANDLE_PAYMENTS`), and forgets the
+  intent;
+- still awaiting the customer, or capture under way (`processing`): nothing is
+  reported, and the intent is read again on the next run;
 - still awaiting the customer `RECONCILE_CANCEL_AFTER_SECONDS` after creation:
   the app cancels it in Stancer, so it can no longer be paid, and reports the
-  failure.
+  failure;
+- unknown to Stancer (404): the app logs it and forgets the intent.
 
-Reporting twice is harmless: Saleor ignores an event it already holds for the
-same transaction, `pspReference` and type, which also covers the customer
-coming back after the poll. A failed run (Stancer or Saleor unreachable) is
-logged and retried on the next one.
+The customer coming back does not end the tracking: the poll reports the
+outcome again, in case the answer to `transactionProcess` was lost. Reporting
+twice is harmless: Saleor ignores an event it already holds for the same
+transaction, `pspReference` and type, and answers `alreadyProcessed`. A failed
+run (Stancer or Saleor unreachable) is logged and retried on the next one. A
+report Saleor refuses (`INCORRECT_DETAILS`, for instance) adds a failed event
+to the transaction, so it is retried after a doubling delay, then dropped with
+an error log after `RECONCILE_MAX_REFUSALS` refusals.
 
 For the checkout to become an order without the customer, enable
 **Automatically complete checkouts when fully paid** in the channel's
@@ -96,6 +102,17 @@ Saleor then posts its install token to `/api/register`. The app keeps it only
 if the request names `SALEOR_API_URL` and that Saleor accepts the token, so a
 third party cannot replace the installation.
 
+### Going live
+
+When `STANCER_SECRET_KEY` changes from the test key (`stest_`) to the live one
+(`sprod_`), Stancer no longer knows the intents created with the test key. The
+reconciliation drops each one on its 404, with a warning, but emptying the
+table at the switch keeps the logs clean:
+
+```sql
+DELETE FROM pending_payment;
+```
+
 ## Configuration
 
 Every setting comes from the environment, or from a `.env` file. See
@@ -120,6 +137,7 @@ Every setting comes from the environment, or from a `.env` file. See
 | `RECONCILE_INTERVAL_SECONDS` | `300` | time between two polls of the unsettled payments |
 | `RECONCILE_AFTER_SECONDS` | `900` | age from which an unsettled payment is polled, which leaves the customer time to come back |
 | `RECONCILE_CANCEL_AFTER_SECONDS` | `86400` | age from which a payment still awaiting the customer is canceled in Stancer and reported failed |
+| `RECONCILE_MAX_REFUSALS` | `6` | refusals by Saleor of the same report after which the payment is dropped; the delay before each retry doubles from `RECONCILE_INTERVAL_SECONDS` |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./saleor_app_stancer.db` | holds the install token, the replay log and the unsettled payments |
 | `POSTGRES_PASSWORD` | none | password of the Postgres started by `docker-compose.yml`, which refuses to start without it |
 

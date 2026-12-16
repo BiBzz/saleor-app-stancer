@@ -115,6 +115,7 @@ class FakeStancer:
         self.intent_status = "captured"
         self.auto_capture = True
         self.refund_status = "refunded"
+        self.capture_status = "captured"
         self.errors: dict[tuple[str, str], Response | Exception] = {}
         self.requests: list[Request] = []
 
@@ -134,7 +135,7 @@ class FakeStancer:
                 status.HTTP_200_OK, json=payment_intent(self.intent_status, capture=self.auto_capture)
             )
         if route == ("POST", "/v2/payment_intents/pi_1/capture"):
-            return Response(status.HTTP_200_OK, json=payment_intent("captured"))
+            return Response(status.HTTP_200_OK, json=payment_intent(self.capture_status))
         if route == ("POST", "/v2/payment_intents/pi_1/refund"):
             return Response(status.HTTP_200_OK, json=refund(self.refund_status))
         if route == ("DELETE", "/v2/payment_intents/pi_1"):
