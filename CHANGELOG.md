@@ -15,6 +15,10 @@ Added:
 
 Changed:
 
+- A refund Stancer answers with `payment_canceled` is reported as
+  `REFUND_SUCCESS`. Refunding a payment on the day it was taken cancels it
+  before settlement, so the customer is not charged; the app used to report a
+  failure, and Saleor kept showing the amount as charged.
 - When Stancer cannot be read, `TRANSACTION_PROCESS_SESSION` answers
   `CHARGE_ACTION_REQUIRED` (or `AUTHORIZATION_ACTION_REQUIRED`) instead of the
   final `CHARGE_FAILURE`, so a payment Stancer took is not marked failed for

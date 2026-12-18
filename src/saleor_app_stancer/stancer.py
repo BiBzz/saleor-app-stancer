@@ -18,9 +18,8 @@ PENDING_INTENT_STATUSES = frozenset(
         PaymentIntentStatus.REQUIRE_AUTHORIZATION,
     }
 )
-FAILED_REFUND_STATUSES = frozenset(
-    {RefundStatus.NOT_HONORED, RefundStatus.PAYMENT_CANCELED, RefundStatus.FAILED}
-)
+# PAYMENT_CANCELED is not a failure: a refund before settlement cancels the payment, nothing is charged.
+FAILED_REFUND_STATUSES = frozenset({RefundStatus.NOT_HONORED, RefundStatus.FAILED})
 # Saleor results that a later read of the intent can still change.
 UNSETTLED_RESULT_SUFFIXES = ("_ACTION_REQUIRED", "_REQUEST")
 

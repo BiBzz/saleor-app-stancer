@@ -199,6 +199,7 @@ async def test_charge_fails_on_an_unfinished_intent(stancer_api: FakeStancer) ->
     [
         ("refunded", "REFUND_SUCCESS"),
         ("to_refund", "REFUND_SUCCESS"),
+        ("payment_canceled", "REFUND_SUCCESS"),
         ("failed", "REFUND_FAILURE"),
         ("not_honored", "REFUND_FAILURE"),
     ],
